@@ -66,6 +66,12 @@ class DepScanExecutor:
         else:
             env["PYTHONPATH"] = paths_str
 
+        local_bin = os.path.expanduser("~/.local/bin")
+        if local_bin not in env.get("PATH", ""):
+            env["PATH"] = f"{local_bin}{os.pathsep}{env.get('PATH', '')}"
+        if "DOCKER_CMD" not in env:
+            env["DOCKER_CMD"] = "none"
+
         try:
             with open(stdout_path, "w") as out_f, open(stderr_path, "w") as err_f:
                 result = subprocess.run(

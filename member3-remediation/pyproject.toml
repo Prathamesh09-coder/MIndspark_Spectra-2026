@@ -1,0 +1,26 @@
+[project]
+name = "member3-remediation"
+version = "1.0.0"
+description = "ChainGuard Member 3: Remediation Intelligence + FixPilot"
+authors = [{ name = "ChainGuard Team" }]
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.110.0",
+    "uvicorn[standard]>=0.28.0",
+    "pydantic>=2.6.0",
+    "pydantic-settings>=2.2.0",
+    "aiosqlite>=0.20.0",
+    "structlog>=24.1.0",
+    "httpx>=0.27.0",
+    "packaging>=24.0",
+    "semver>=3.0.2",
+]
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
