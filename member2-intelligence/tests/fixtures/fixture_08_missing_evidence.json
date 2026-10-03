@@ -1,0 +1,15 @@
+{
+  "metadata": {"tool": "dep-scan", "version": "5.0.0"},
+  "vulnerabilities": [
+    {
+      "id": "CVE-2025-8008",
+      "package": "sparse-dep",
+      "severity": "UNKNOWN"
+    }
+  ],
+  "bom": {
+    "components": [
+      {"name": "sparse-dep"}
+    ]
+  }
+}

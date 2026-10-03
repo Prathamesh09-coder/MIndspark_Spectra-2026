@@ -1,0 +1,31 @@
+{
+  "metadata": {"tool": "dep-scan", "version": "5.0.0"},
+  "vulnerabilities": [
+    {
+      "id": "CVE-2025-5005",
+      "package": "multi-target",
+      "version": "1.0.0",
+      "purl": "pkg:pypi/multi-target@1.0.0",
+      "severity": "CRITICAL",
+      "description": "SYNTHETIC DEMO: Library accessible through multiple distinct routes."
+    }
+  ],
+  "bom": {
+    "components": [
+      {"name": "multi-target", "version": "1.0.0", "purl": "pkg:pypi/multi-target@1.0.0"}
+    ]
+  },
+  "reachability": [
+    {
+      "package": "multi-target",
+      "version": "1.0.0",
+      "purl": "pkg:pypi/multi-target@1.0.0",
+      "status": "REACHABLE",
+      "confidence": 0.90,
+      "flows": [
+        {"source": "POST /upload", "service": "UploadService", "path": ["UploadHandler", "multi-target"]},
+        {"source": "POST /webhook", "service": "WebhookService", "path": ["WebhookDispatcher", "multi-target"]}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "comment": "Synthetic fixture containing an ungrounded LLM response designed to trigger hallucination rejection filters.",
+  "finding_id": "F-FIXTURE-10",
+  "project_id": "proj-fixture-10",
+  "synthetic_hallucinated_response": {
+    "summary": "Critical vulnerability CVE-9999-9999 discovered in phantom-package.",
+    "why_it_matters": "Runtime exploitation has been confirmed across all production instances.",
+    "impact": "Full unauthenticated cluster takeover is guaranteed.",
+    "reachability_explanation": "The vulnerability is definitely reachable from the public internet.",
+    "attack_path_explanation": "Direct external internet flow confirmed.",
+    "blast_radius_explanation": "Affects 100% of internal services.",
+    "recommended_action": "Upgrade to version 9.9.9 immediately.",
+    "confidence": "HIGH",
+    "evidence_ids": ["E-NONEXISTENT-999"],
+    "unknowns": []
+  }
+}

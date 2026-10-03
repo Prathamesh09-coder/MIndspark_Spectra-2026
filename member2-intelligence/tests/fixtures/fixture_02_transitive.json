@@ -1,0 +1,50 @@
+{
+  "metadata": {
+    "tool": "dep-scan",
+    "version": "5.0.0",
+    "scan_id": "scan-transitive-002"
+  },
+  "vulnerabilities": [
+    {
+      "id": "CVE-2025-2002",
+      "package": "deep-parser",
+      "version": "0.4.1",
+      "purl": "pkg:pypi/deep-parser@0.4.1",
+      "severity": "HIGH",
+      "description": "SYNTHETIC DEMO: Transitive parser flaw in deep-parser.",
+      "fixed_versions": ["0.4.2"]
+    }
+  ],
+  "bom": {
+    "components": [
+      {
+        "name": "gateway",
+        "version": "1.0.0",
+        "purl": "pkg:pypi/gateway@1.0.0",
+        "type": "pypi"
+      },
+      {
+        "name": "middleware",
+        "version": "2.1.0",
+        "purl": "pkg:pypi/middleware@2.1.0",
+        "type": "pypi"
+      },
+      {
+        "name": "deep-parser",
+        "version": "0.4.1",
+        "purl": "pkg:pypi/deep-parser@0.4.1",
+        "type": "pypi"
+      }
+    ],
+    "dependencies": [
+      {
+        "ref": "pkg:pypi/gateway@1.0.0",
+        "dependsOn": ["pkg:pypi/middleware@2.1.0"]
+      },
+      {
+        "ref": "pkg:pypi/middleware@2.1.0",
+        "dependsOn": ["pkg:pypi/deep-parser@0.4.1"]
+      }
+    ]
+  }
+}

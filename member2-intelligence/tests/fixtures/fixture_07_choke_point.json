@@ -1,0 +1,28 @@
+{
+  "metadata": {"tool": "dep-scan", "version": "5.0.0"},
+  "vulnerabilities": [
+    {
+      "id": "CVE-2025-7007",
+      "package": "core-hub",
+      "version": "2.0.0",
+      "purl": "pkg:pypi/core-hub@2.0.0",
+      "severity": "HIGH",
+      "description": "SYNTHETIC DEMO: Vulnerability in central choke point library."
+    }
+  ],
+  "bom": {
+    "components": [
+      {"name": "m1", "purl": "pkg:pypi/m1@1.0.0"},
+      {"name": "m2", "purl": "pkg:pypi/m2@1.0.0"},
+      {"name": "m3", "purl": "pkg:pypi/m3@1.0.0"},
+      {"name": "m4", "purl": "pkg:pypi/m4@1.0.0"},
+      {"name": "core-hub", "purl": "pkg:pypi/core-hub@2.0.0"}
+    ],
+    "dependencies": [
+      {"ref": "pkg:pypi/m1@1.0.0", "dependsOn": ["pkg:pypi/core-hub@2.0.0"]},
+      {"ref": "pkg:pypi/m2@1.0.0", "dependsOn": ["pkg:pypi/core-hub@2.0.0"]},
+      {"ref": "pkg:pypi/m3@1.0.0", "dependsOn": ["pkg:pypi/core-hub@2.0.0"]},
+      {"ref": "pkg:pypi/m4@1.0.0", "dependsOn": ["pkg:pypi/core-hub@2.0.0"]}
+    ]
+  }
+}

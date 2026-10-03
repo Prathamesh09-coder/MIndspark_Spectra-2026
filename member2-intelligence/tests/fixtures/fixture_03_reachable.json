@@ -1,0 +1,29 @@
+{
+  "metadata": {"tool": "dep-scan", "version": "5.0.0"},
+  "vulnerabilities": [
+    {
+      "id": "CVE-2025-3003",
+      "package": "direct-reachable",
+      "version": "1.0.0",
+      "purl": "pkg:pypi/direct-reachable@1.0.0",
+      "severity": "CRITICAL",
+      "description": "SYNTHETIC DEMO: Reachable vulnerability in direct dependency."
+    }
+  ],
+  "bom": {
+    "components": [
+      {"name": "direct-reachable", "version": "1.0.0", "purl": "pkg:pypi/direct-reachable@1.0.0"}
+    ],
+    "dependencies": []
+  },
+  "reachability": [
+    {
+      "package": "direct-reachable",
+      "version": "1.0.0",
+      "purl": "pkg:pypi/direct-reachable@1.0.0",
+      "status": "REACHABLE",
+      "confidence": 0.95,
+      "flows": [{"source": "GET /api/v1/data", "service": "DataService", "path": ["DataController", "direct-reachable"]}]
+    }
+  ]
+}

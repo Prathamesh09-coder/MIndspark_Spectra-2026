@@ -1,0 +1,28 @@
+{
+  "metadata": {"tool": "dep-scan", "version": "5.0.0"},
+  "vulnerabilities": [
+    {
+      "id": "CVE-2025-9009",
+      "package": "conflict-lib",
+      "version": "1.0.0",
+      "purl": "pkg:pypi/conflict-lib@1.0.0",
+      "severity": "MEDIUM",
+      "description": "SYNTHETIC DEMO: Finding with conflicting upstream NVD vs vendor advisory scores."
+    }
+  ],
+  "bom": {
+    "components": [
+      {"name": "conflict-lib", "version": "1.0.0", "purl": "pkg:pypi/conflict-lib@1.0.0"}
+    ]
+  },
+  "reachability": [
+    {
+      "package": "conflict-lib",
+      "version": "1.0.0",
+      "purl": "pkg:pypi/conflict-lib@1.0.0",
+      "status": "PARTIAL",
+      "confidence": 0.40,
+      "flows": []
+    }
+  ]
+}

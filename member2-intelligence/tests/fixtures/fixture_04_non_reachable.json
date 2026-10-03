@@ -1,0 +1,28 @@
+{
+  "metadata": {"tool": "dep-scan", "version": "5.0.0"},
+  "vulnerabilities": [
+    {
+      "id": "CVE-2025-4004",
+      "package": "dead-code-lib",
+      "version": "1.0.0",
+      "purl": "pkg:pypi/dead-code-lib@1.0.0",
+      "severity": "LOW",
+      "description": "SYNTHETIC DEMO: Unreachable library code."
+    }
+  ],
+  "bom": {
+    "components": [
+      {"name": "dead-code-lib", "version": "1.0.0", "purl": "pkg:pypi/dead-code-lib@1.0.0"}
+    ]
+  },
+  "reachability": [
+    {
+      "package": "dead-code-lib",
+      "version": "1.0.0",
+      "purl": "pkg:pypi/dead-code-lib@1.0.0",
+      "status": "NOT_REACHABLE",
+      "confidence": 0.90,
+      "flows": []
+    }
+  ]
+}
