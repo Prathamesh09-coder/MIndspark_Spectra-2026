@@ -1,0 +1,88 @@
+{
+  "metadata": {
+    "tool": "dep-scan",
+    "version": "5.0.0",
+    "scan_id": "test-scan-001",
+    "timestamp": "2025-01-15T10:30:00Z"
+  },
+  "vulnerabilities": [
+    {
+      "id": "CVE-2025-0001",
+      "package": "vulnerable-lib",
+      "version": "1.2.3",
+      "purl": "pkg:pypi/vulnerable-lib@1.2.3",
+      "severity": "CRITICAL",
+      "ratings": [
+        {
+          "score": 9.8,
+          "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        }
+      ],
+      "description": "SYNTHETIC DEMO: Remote code execution in vulnerable-lib parsing module.",
+      "recommendation": "Upgrade to version 1.3.0 or later.",
+      "affected_versions": [">=1.0.0,<1.3.0"],
+      "fixed_versions": ["1.3.0"],
+      "source_name": "OSV"
+    }
+  ],
+  "bom": {
+    "components": [
+      {
+        "name": "vulnerable-lib",
+        "version": "1.2.3",
+        "purl": "pkg:pypi/vulnerable-lib@1.2.3",
+        "type": "pypi",
+        "scope": "required",
+        "licenses": [
+          {"license": {"id": "MIT"}}
+        ],
+        "hashes": [
+          {"alg": "SHA-256", "content": "abc123def456"}
+        ]
+      },
+      {
+        "name": "safe-utils",
+        "version": "2.0.0",
+        "purl": "pkg:pypi/safe-utils@2.0.0",
+        "type": "pypi",
+        "scope": "required",
+        "licenses": [
+          {"license": {"id": "Apache-2.0"}}
+        ]
+      },
+      {
+        "name": "transitive-dep",
+        "version": "0.5.1",
+        "purl": "pkg:pypi/transitive-dep@0.5.1",
+        "type": "pypi",
+        "scope": "optional"
+      }
+    ],
+    "dependencies": [
+      {
+        "ref": "pkg:pypi/vulnerable-lib@1.2.3",
+        "dependsOn": ["pkg:pypi/transitive-dep@0.5.1"]
+      },
+      {
+        "ref": "pkg:pypi/safe-utils@2.0.0",
+        "dependsOn": []
+      }
+    ]
+  },
+  "reachability": [
+    {
+      "package": "vulnerable-lib",
+      "version": "1.2.3",
+      "purl": "pkg:pypi/vulnerable-lib@1.2.3",
+      "status": "REACHABLE",
+      "confidence": 0.85,
+      "flows": [
+        {
+          "source": "app/api/upload.py:parse_input",
+          "sink": "vulnerable-lib/parser.py:execute",
+          "path": ["app/api/upload.py", "app/services/parser.py", "vulnerable-lib/parser.py"]
+        }
+      ]
+    }
+  ]
+}

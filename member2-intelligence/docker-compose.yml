@@ -1,0 +1,53 @@
+version: "3.9"
+
+services:
+  # ── PostgreSQL 16 ───────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: chainguard-postgres
+    environment:
+      POSTGRES_USER: chainguard
+      POSTGRES_PASSWORD: chainguard
+      POSTGRES_DB: chainguard
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chainguard"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── ChainGuard API ──────────────────────────────────────────────────
+  chainguard-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: chainguard-api
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: "postgresql+asyncpg://chainguard:chainguard@postgres:5432/chainguard"
+      DATABASE_SYNC_URL: "postgresql+psycopg2://chainguard:chainguard@postgres:5432/chainguard"
+      APP_ENV: development
+      DEBUG: "true"
+      LOG_LEVEL: INFO
+      LLM_PROVIDER: mock
+      REDIS_ENABLED: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Redis (optional — disabled by default) ──────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: chainguard-redis
+    ports:
+      - "6379:6379"
+    profiles:
+      - with-redis
+
+volumes:
+  pgdata:

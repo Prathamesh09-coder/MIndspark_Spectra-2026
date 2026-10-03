@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "tool": "dep-scan",
+    "version": "5.0.0"
+  },
+  "vulnerabilities": [
+    {
+      "id": "CVE-2025-0002",
+      "package": "partial-pkg",
+      "severity": "HIGH"
+    },
+    {
+      "id": "CVE-2025-0003"
+    }
+  ],
+  "bom": {
+    "components": [
+      {
+        "name": "partial-pkg"
+      },
+      {
+        "purl": "pkg:npm/only-purl@1.0.0"
+      }
+    ]
+  }
+}

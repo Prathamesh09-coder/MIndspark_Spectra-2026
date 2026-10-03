@@ -1,0 +1,28 @@
+{
+  "metadata": {"tool": "dep-scan", "version": "5.0.0"},
+  "vulnerabilities": [
+    {
+      "id": "CVE-2025-6006",
+      "package": "foundation-lib",
+      "version": "1.0.0",
+      "purl": "pkg:pypi/foundation-lib@1.0.0",
+      "severity": "CRITICAL",
+      "description": "SYNTHETIC DEMO: Critical vulnerability in foundational shared library with wide blast radius."
+    }
+  ],
+  "bom": {
+    "components": [
+      {"name": "service-a", "version": "1.0.0", "purl": "pkg:pypi/service-a@1.0.0"},
+      {"name": "service-b", "version": "1.0.0", "purl": "pkg:pypi/service-b@1.0.0"},
+      {"name": "service-c", "version": "1.0.0", "purl": "pkg:pypi/service-c@1.0.0"},
+      {"name": "service-d", "version": "1.0.0", "purl": "pkg:pypi/service-d@1.0.0"},
+      {"name": "foundation-lib", "version": "1.0.0", "purl": "pkg:pypi/foundation-lib@1.0.0"}
+    ],
+    "dependencies": [
+      {"ref": "pkg:pypi/service-a@1.0.0", "dependsOn": ["pkg:pypi/foundation-lib@1.0.0"]},
+      {"ref": "pkg:pypi/service-b@1.0.0", "dependsOn": ["pkg:pypi/foundation-lib@1.0.0"]},
+      {"ref": "pkg:pypi/service-c@1.0.0", "dependsOn": ["pkg:pypi/foundation-lib@1.0.0"]},
+      {"ref": "pkg:pypi/service-d@1.0.0", "dependsOn": ["pkg:pypi/foundation-lib@1.0.0"]}
+    ]
+  }
+}
