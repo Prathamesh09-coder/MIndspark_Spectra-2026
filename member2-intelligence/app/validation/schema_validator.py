@@ -46,15 +46,48 @@ class AIResponseValidator:
         sec_checks = self.security_validator.validate_finding_alignment(finding, response.summary)
         checks.extend(sec_checks)
 
-        # 2. Evidence citation existence
-        ev_check = self.evidence_validator.validate_cited_evidence_ids(project_id, response.evidence_ids)
+        # 2. Evidence citation existence within authorized context
+        ev_check = self.evidence_validator.validate_cited_evidence_ids(
+            project_id=project_id,
+            cited_ids=response.evidence_ids,
+            scan_id=finding.scan_id,
+            finding_id=finding.finding_id,
+        )
         checks.append(ev_check)
         if not ev_check.passed:
-            rejected_claims.append(ev_check.rejection_reason or "Invalid evidence citation")
+            rejected_claims.append(ev_check.rejection_reason or "Invalid or cross-project evidence citation")
 
         # 3. Claims validation
         claims = record.claims if record else []
         for claim in claims:
+            # Check claim finding context
+            if claim.finding_id and claim.finding_id != finding.finding_id:
+                c_fid = CheckResult(
+                    check_name="claim_finding_context",
+                    passed=False,
+                    status=ValidationStatus.REJECTED_CLAIM,
+                    details=f"Claim finding_id '{claim.finding_id}' does not match context finding '{finding.finding_id}'",
+                    rejection_reason=f"Claim finding_id '{claim.finding_id}' does not match context finding '{finding.finding_id}'.",
+                )
+                checks.append(c_fid)
+                claim.validation_status = ValidationStatus.REJECTED_CLAIM
+                claim.rejection_reason = c_fid.rejection_reason
+                rejected_claims.append(c_fid.rejection_reason)
+
+            # Check claim-level cited evidence IDs
+            if claim.cited_evidence_ids:
+                c_ev = self.evidence_validator.validate_cited_evidence_ids(
+                    project_id=project_id,
+                    cited_ids=claim.cited_evidence_ids,
+                    scan_id=finding.scan_id,
+                    finding_id=finding.finding_id,
+                )
+                checks.append(c_ev)
+                if not c_ev.passed:
+                    claim.validation_status = ValidationStatus.REJECTED_CLAIM
+                    claim.rejection_reason = c_ev.rejection_reason
+                    rejected_claims.append(c_ev.rejection_reason or "Cross-project evidence cited in claim")
+
             # Check CVE grounding
             c_cve = self.claim_validator.validate_cve_claim(claim, valid_cves)
             checks.append(c_cve)
@@ -89,6 +122,14 @@ class AIResponseValidator:
 
         # Second-Pass Sanitation: If claims are rejected, scrub / sanitize response
         sanitized_response = response.model_copy()
+        if not ev_check.passed:
+            # Strip invalid/cross-project evidence IDs from sanitized response
+            valid_eids = [
+                eid for eid in response.evidence_ids
+                if self.evidence_store.get_by_id_in_memory(project_id, eid, scan_id=finding.scan_id) is not None
+            ]
+            sanitized_response.evidence_ids = valid_eids
+
         if rejected_claims:
             overall_status = ValidationStatus.REJECTED_CLAIM
             for rej in rejected_claims:

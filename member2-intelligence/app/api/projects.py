@@ -12,7 +12,6 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 
 from app.api.service import get_platform_state
-from app.graph.builder import GraphBuilder
 from app.intelligence.choke_points import ChokePointEngine
 
 router = APIRouter(prefix="/projects", tags=["projects"])

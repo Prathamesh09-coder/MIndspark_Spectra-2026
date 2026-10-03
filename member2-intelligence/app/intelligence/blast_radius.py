@@ -24,7 +24,7 @@ logger = get_logger("intelligence.blast_radius")
 class BlastRadiusEngine:
     """Computes deterministic blast radius impact of a vulnerable dependency."""
 
-    def __init__(self, graph: nx.DiGraph):
+    def __init__(self, graph: Any):
         self.graph = graph
         self.traversal = GraphTraversal(graph)
         self.algorithms = GraphAlgorithms(graph)
@@ -60,7 +60,7 @@ class BlastRadiusEngine:
 
         for node_id in ancestors:
             node_data = self.graph.nodes.get(node_id, {})
-            ntype = node_data.get("node_type")
+            ntype = str(node_data.get("node_type", "")).upper()
             label = node_data.get("label", node_id)
 
             comp_entry = {
@@ -70,13 +70,13 @@ class BlastRadiusEngine:
             }
             affected_components.append(comp_entry)
 
-            if ntype == NodeType.PACKAGE.value:
+            if ntype in (NodeType.PACKAGE.value, "PACKAGE"):
                 affected_packages.append(node_id)
-            elif ntype == NodeType.MODULE.value:
+            elif ntype in (NodeType.MODULE.value, "MODULE"):
                 affected_modules.append(node_id)
-            elif ntype == NodeType.SERVICE.value:
+            elif ntype in (NodeType.SERVICE.value, "SERVICE"):
                 affected_services.append(node_id)
-            elif ntype == NodeType.ENDPOINT.value:
+            elif ntype in (NodeType.ENDPOINT.value, "ENDPOINT"):
                 affected_endpoints.append(node_id)
 
         # Calculate centrality

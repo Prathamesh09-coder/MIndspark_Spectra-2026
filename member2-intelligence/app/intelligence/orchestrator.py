@@ -37,10 +37,10 @@ import networkx as nx
 
 from app.core.logging import get_logger
 from app.evidence.store import EvidenceStore
-from app.graph.builder import GraphBuilder
 from app.intelligence.attack_paths import AttackPathEngine
 from app.intelligence.blast_radius import BlastRadiusEngine
 from app.intelligence.choke_points import ChokePointEngine
+from app.intelligence.contextual_risk import ContextualRiskEngine
 from app.jev.router import JEVRouter
 from app.llm.analyst import AISecurityAnalyst
 from app.rag import VectorlessRetriever
@@ -58,7 +58,7 @@ class FindingAnalysisOrchestrator:
 
     def __init__(
         self,
-        graph: nx.DiGraph,
+        graph: Any,
         evidence_store: EvidenceStore,
         analyst: AISecurityAnalyst | None = None,
         retriever: VectorlessRetriever | None = None,
@@ -70,6 +70,7 @@ class FindingAnalysisOrchestrator:
         self.attack_path_engine = AttackPathEngine(graph)
         self.blast_radius_engine = BlastRadiusEngine(graph)
         self.choke_point_engine = ChokePointEngine(graph)
+        self.contextual_risk_engine = ContextualRiskEngine()
         self.router = router or JEVRouter()
         self.retriever = retriever or VectorlessRetriever(evidence_store=evidence_store, graph=graph)
         self.analyst = analyst or AISecurityAnalyst()
@@ -99,10 +100,19 @@ class FindingAnalysisOrchestrator:
         )
         target_choke = next((cp for cp in choke_points if cp.purl == finding.purl), None)
 
+        # 3.5 Contextual Risk
+        contextual_risk = self.contextual_risk_engine.evaluate_risk(
+            finding=finding,
+            attack_paths=attack_paths,
+            blast_radius=blast_radius,
+            choke_point=target_choke,
+        )
+
         # 4. Evidence Retrieval via Vectorless RAG
         rag_query = RAGQuery(
             query=f"{finding.vulnerability_id} {finding.package_name} {finding.package_version} vulnerability remediation",
             project_id=finding.project_id,
+            scan_id=finding.scan_id,
             finding_id=finding.finding_id,
             top_k=8,
         )
@@ -174,6 +184,7 @@ class FindingAnalysisOrchestrator:
                 "status": finding.reachability_status.value,
                 "confidence": finding.reachability_confidence,
             },
+            "contextual_risk": contextual_risk.model_dump(),
             "attack_paths": [
                 {
                     "path_id": ap.path_id,

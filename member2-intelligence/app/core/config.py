@@ -87,6 +87,16 @@ class Settings(BaseSettings):
     choke_point_dependent_threshold: int = 3
     choke_point_centrality_threshold: float = 0.1
 
+    # ── Contextual Risk ──────────────────────────────────────────────────
+    contextual_risk_severity_weight: float = 0.30
+    contextual_risk_reachability_weight: float = 0.25
+    contextual_risk_attack_path_weight: float = 0.20
+    contextual_risk_blast_radius_weight: float = 0.15
+    contextual_risk_choke_point_weight: float = 0.10
+    contextual_risk_critical_threshold: float = 80.0
+    contextual_risk_high_threshold: float = 60.0
+    contextual_risk_medium_threshold: float = 40.0
+
     @field_validator("log_level")
     @classmethod
     def validate_log_level(cls, v: str) -> str:

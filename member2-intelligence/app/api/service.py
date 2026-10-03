@@ -1,48 +1,89 @@
 """Service layer for ChainGuard API operations.
 
-Decouples FastAPI routing logic from intelligence and persistence mechanisms.
+ARCHITECTURAL PRINCIPLE:
+Member 1 (ScanManager, Normalizer, EvidenceStore, EvidenceGraph) is authoritative for:
+- Scan execution, raw report ingestion & scan lifecycle
+- Result normalization
+- Canonical evidence persistence
+- Canonical Security Evidence Graph
+
+Member 2 owns ONLY read-only adaptation and security intelligence analytics
+(Attack Paths, Blast Radius, Choke Points, RAG, JEV, AI Validation).
 """
 
 from __future__ import annotations
 
+import atexit
+import json
+import os
+import tempfile
 from typing import Any
-import networkx as nx
 
-from app.evidence.provenance import create_evidence
+from chainguard.manager import ScanManager
+from chainguard.store import EvidenceStore as Member1EvidenceStore
+from app.adapter.member1_client import Member1Adapter
+from app.adapter.graph_adapter import Member1GraphAdapter
 from app.evidence.store import EvidenceStore
-from app.graph.builder import GraphBuilder
-from app.ingestion.normalizer import OWASPNormalizer
-from app.ingestion.owasp_parser import DefaultOWASPAdapter
-from app.ingestion.validators import IngestionValidator
 from app.intelligence.attack_paths import AttackPathEngine
 from app.intelligence.blast_radius import BlastRadiusEngine
 from app.intelligence.choke_points import ChokePointEngine
 from app.intelligence.orchestrator import FindingAnalysisOrchestrator
-from app.jev.router import JEVRouter
-from app.llm.analyst import AISecurityAnalyst
-from app.rag import VectorlessRetriever
-from app.schemas.enums import EvidenceSourceType, ReachabilityStatus, SeverityLevel
 from app.schemas.finding import FindingBase
-from app.validation.schema_validator import AIResponseValidator
+from app.core.logging import get_logger
+
+logger = get_logger("service.platform_state")
 
 
 class PlatformState:
     """Singleton service container maintaining in-memory state and engine instances."""
 
     def __init__(self):
-        self.evidence_store = EvidenceStore()
-        self.normalizer = OWASPNormalizer()
-        self.adapter = DefaultOWASPAdapter()
-        self.validator = IngestionValidator()
-        self.graphs: dict[str, nx.DiGraph] = {}  # project_id -> nx.DiGraph
-        self.findings: dict[str, dict[str, FindingBase]] = {}  # project_id -> {finding_id: Finding}
+        # Database backing Member 1 authoritative persistence
+        _, self.m1_store_path = tempfile.mkstemp(suffix=".db")
+
+        def cleanup():
+            try:
+                if os.path.exists(self.m1_store_path):
+                    os.remove(self.m1_store_path)
+            except Exception:
+                pass
+
+        atexit.register(cleanup)
+
+        # Authoritative Member 1 components
+        self.scan_manager = ScanManager(db_path=self.m1_store_path)
+        self.m1_store = Member1EvidenceStore(db_path=self.m1_store_path)
+
+        # Member 2 read-only adapter and view components
+        self.adapter = Member1Adapter(self.m1_store)
+        self.evidence_store = EvidenceStore(m1_store=self.m1_store)
+
+        # Derived analytical views (NEVER persisted as canonical storage)
+        self.graph_adapters: dict[str, Member1GraphAdapter] = {}  # project_id -> Member1GraphAdapter
+        self.findings: dict[str, dict[str, FindingBase]] = {}  # project_id -> {finding_id: FindingBase}
         self.scans: dict[str, dict[str, Any]] = {}  # scan_id -> metadata
 
-    def get_or_create_graph(self, project_id: str) -> nx.DiGraph:
-        if project_id not in self.graphs:
-            builder = GraphBuilder(project_id)
-            self.graphs[project_id] = builder.graph
-        return self.graphs[project_id]
+    def get_or_create_graph(self, project_id: str) -> Member1GraphAdapter:
+        """Fetch the Member 1 graph adapter for project, or instantiate an empty adapter."""
+        if project_id not in self.graph_adapters:
+            self.graph_adapters[project_id] = Member1GraphAdapter()
+        return self.graph_adapters[project_id]
+
+    def find_finding(self, project_id: str, finding_id: str) -> FindingBase | None:
+        """Find a finding strictly within project boundaries. NEVER search across other projects."""
+        proj_findings = self.findings.get(project_id, {})
+        return proj_findings.get(finding_id)
+
+    def get_scan(self, project_id: str, scan_id: str) -> dict[str, Any] | None:
+        """Retrieve scan metadata strictly validating project ownership."""
+        scan = self.scans.get(scan_id)
+        if not scan and hasattr(self, "scan_manager") and self.scan_manager:
+            scan = self.scan_manager.get_scan(scan_id)
+        if not scan:
+            return None
+        if scan.get("project_id") != project_id:
+            return None
+        return scan
 
     def ingest_owasp_report(
         self,
@@ -50,180 +91,72 @@ class PlatformState:
         scan_id: str,
         report_data: dict[str, Any],
     ) -> dict[str, Any]:
-        """Ingest, parse, normalize, build graph, and index evidence."""
-        parsed = self.adapter.parse_reports(report_data)
-        self.validator.validate(parsed)
-
-        findings, deps = self.normalizer.normalize(
-            parsed,
-            scan_id=scan_id,
-            project_id=project_id,
+        """Compatibility boundary: Delegates raw OWASP report processing entirely to Member 1 ScanManager."""
+        # Ensure scan_id is not already owned by another project
+        existing = self.scans.get(scan_id) or (
+            self.scan_manager.get_scan(scan_id) if hasattr(self, "scan_manager") and self.scan_manager else None
         )
+        if existing and existing.get("project_id") != project_id:
+            raise ValueError(f"Scan '{scan_id}' already belongs to project '{existing.get('project_id')}'.")
 
-        builder = GraphBuilder(project_id)
-        proj_findings = self.findings.setdefault(project_id, {})
+        with tempfile.NamedTemporaryFile("w", delete=False, suffix=".json", encoding="utf-8") as f:
+            json.dump(report_data, f)
+            temp_path = f.name
 
-        # Add dependencies to graph
-        from app.schemas.dependency import DependencyBase
-        for d in deps:
-            dep_schema = DependencyBase(
-                dependency_id=d.dependency_id,
+        try:
+            # Member 1 ScanManager runs normalization, builds Member 1 EvidenceGraph,
+            # and persists evidence to Member 1 EvidenceStore.
+            completed_scan_id = self.scan_manager.run_scan_pipeline_from_results(
+                raw_result_refs=[temp_path],
                 project_id=project_id,
-                name=d.name,
-                version=d.version,
-                purl=d.purl,
-                ecosystem=d.ecosystem,
-                scope=d.scope,
-                direct=d.direct,
-                license_info=d.license_info,
-                depends_on=d.depends_on,
+                store=self.m1_store,
+                scan_id=scan_id,
             )
-            builder.add_dependency(dep_schema)
 
-        # Add findings and create evidence
-        for f in findings:
-            try:
-                sev = SeverityLevel(f.severity)
-            except ValueError:
-                sev = SeverityLevel.UNKNOWN
-            try:
-                rch = ReachabilityStatus(f.reachability_status)
-            except ValueError:
-                rch = ReachabilityStatus.UNKNOWN
+            # Member 2 Adapter transforms Member 1 output into Read-Only views
+            adapted = self.adapter.adapt_from_scan(completed_scan_id, self.scan_manager)
 
-            graph_refs = [
-                f"PROJECT:{project_id}",
-                f.purl,
-                f"VULN:{f.vulnerability_id}",
-                f"FINDING:{f.finding_id}",
-            ]
+            proj_findings = self.findings.setdefault(project_id, {})
+            proj_findings.update(adapted["findings"])
 
-            normalized_finding_payload = {
-                "finding_id": f.finding_id,
+            for ev in adapted["evidence"]:
+                self.evidence_store.add_in_memory(ev)
+
+            # Store the Member 1 graph adapter for this project
+            self.graph_adapters[project_id] = adapted["graph_adapter"]
+            self.scans[scan_id] = adapted["scan"]
+
+            return {
+                "status": "success",
                 "scan_id": scan_id,
                 "project_id": project_id,
-                "package_name": f.package_name,
-                "package_version": f.package_version,
-                "ecosystem": f.ecosystem,
-                "purl": f.purl,
-                "vulnerability_id": f.vulnerability_id,
-                "severity": sev.value,
-                "cvss_score": f.cvss_score,
-                "cvss_vector": f.cvss_vector,
-                "reachability_status": rch.value,
-                "reachability_confidence": f.reachability_confidence,
-                "description": f.description,
-                "recommendation": f.recommendation,
-                "affected_versions": f.affected_versions,
-                "fixed_versions": f.fixed_versions,
-                "license": f.license_info,
+                "findings_ingested": len(adapted["findings"]),
+                "dependencies_ingested": len([
+                    n for n in adapted["graph_adapter"].authoritative_graph.nodes.values()
+                    if n.get("label") == "Package"
+                ]),
             }
+        finally:
+            if os.path.exists(temp_path):
+                try:
+                    os.remove(temp_path)
+                except Exception:
+                    pass
 
-            # Manufacture primary OWASP finding evidence with original untouched raw_result
-            ev = create_evidence(
-                project_id=project_id,
-                scan_id=scan_id,
-                finding_id=f.finding_id,
-                source="OWASP dep-scan",
-                source_type=EvidenceSourceType.OWASP,
-                package=f.package_name,
-                version=f.package_version,
-                purl=f.purl,
-                package_id=f.purl,
-                vulnerability_id=f.vulnerability_id,
-                content=f.description or f"Vulnerability {f.vulnerability_id} in {f.package_name}",
-                tool_name="owasp-dep-scan",
-                tool_version="5.0.0",
-                analysis_status="NEW",
-                raw_result=f.raw_payload or {},
-                normalized_result=normalized_finding_payload,
-                graph_references=graph_refs,
-            )
+    def run_scan_pipeline(self, project_path: str, project_id: str) -> str:
+        """Execute full Member 1 scan pipeline on a project path, then adapt for Member 2."""
+        scan_id = self.scan_manager.run_scan_pipeline(
+            project_path=project_path,
+            project_id=project_id,
+            store=self.m1_store,
+        )
+        adapted = self.adapter.adapt_from_scan(scan_id, self.scan_manager)
+        self.findings.setdefault(project_id, {}).update(adapted["findings"])
+        for ev in adapted["evidence"]:
             self.evidence_store.add_in_memory(ev)
-
-            # If reachability slice exists, add reachability evidence
-            if rch == ReachabilityStatus.REACHABLE:
-                ev_reach = create_evidence(
-                    project_id=project_id,
-                    scan_id=scan_id,
-                    finding_id=f.finding_id,
-                    source="OWASP Reachability Analyzer",
-                    source_type=EvidenceSourceType.REACHABILITY,
-                    package=f.package_name,
-                    version=f.package_version,
-                    purl=f.purl,
-                    package_id=f.purl,
-                    vulnerability_id=f.vulnerability_id,
-                    content=f"Static call flow confirmed reachability to {f.package_name} (confidence {f.reachability_confidence:.2f})",
-                    tool_name="owasp-dep-scan",
-                    tool_version="5.0.0",
-                    analysis_status="NEW",
-                    raw_result=f.raw_payload or {},
-                    normalized_result={
-                        "finding_id": f.finding_id,
-                        "reachability_status": rch.value,
-                        "reachability_confidence": f.reachability_confidence,
-                    },
-                    graph_references=graph_refs,
-                )
-                self.evidence_store.add_in_memory(ev_reach)
-                f.evidence_ids.append(ev_reach.evidence_id)
-
-            f.evidence_ids.append(ev.evidence_id)
-
-            finding_schema = FindingBase(
-                finding_id=f.finding_id,
-                scan_id=f.scan_id,
-                project_id=f.project_id,
-                package_name=f.package_name,
-                package_version=f.package_version,
-                ecosystem=f.ecosystem,
-                purl=f.purl,
-                vulnerability_id=f.vulnerability_id,
-                severity=sev,
-                cvss=f.cvss_score,
-                cvss_vector=f.cvss_vector,
-                source=f.source,
-                description=f.description,
-                recommendation=f.recommendation,
-                affected_versions=f.affected_versions,
-                fixed_versions=f.fixed_versions,
-                reachability_status=rch,
-                reachability_confidence=f.reachability_confidence,
-                license=f.license_info,
-                evidence_ids=f.evidence_ids,
-                dependency_paths=f.dependency_paths,
-            )
-            builder.add_finding(finding_schema)
-            proj_findings[f.finding_id] = finding_schema
-
-        # Ingest reachability flows into graph if present
-        for rslice in parsed.reachability_slices:
-            if rslice.reachable_flows:
-                for flow in rslice.reachable_flows:
-                    builder.add_reachability_flow(
-                        endpoint_route=flow.get("source", "ENTRY:main"),
-                        service_name=flow.get("service", "AppService"),
-                        target_purl=rslice.purl,
-                        flow_path=flow.get("path", []),
-                    )
-
-        self.graphs[project_id] = builder.graph
-        self.scans[scan_id] = {
-            "scan_id": scan_id,
-            "project_id": project_id,
-            "findings_count": len(findings),
-            "dependencies_count": len(deps),
-            "status": "INGESTED",
-        }
-
-        return {
-            "status": "success",
-            "scan_id": scan_id,
-            "project_id": project_id,
-            "findings_ingested": len(findings),
-            "dependencies_ingested": len(deps),
-        }
+        self.graph_adapters[project_id] = adapted["graph_adapter"]
+        self.scans[scan_id] = adapted["scan"]
+        return scan_id
 
     def get_orchestrator(self, project_id: str) -> FindingAnalysisOrchestrator:
         graph = self.get_or_create_graph(project_id)

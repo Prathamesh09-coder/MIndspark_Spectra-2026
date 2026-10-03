@@ -58,17 +58,15 @@ class VectorlessRetriever:
         project_id = query.project_id
         q_text = query.query.strip()
 
-        # Step 0: Tenant Isolation — Fetch candidate evidence for this project ONLY
-        all_tenant_evidence = self.evidence_store.list_all_for_project_in_memory(project_id)
-        if not all_tenant_evidence:
+        if not project_id or not project_id.strip():
             return RAGSearchResponse(
                 query=query.query,
-                project_id=project_id,
+                project_id="",
                 total_results=0,
                 results=[],
                 retrieval_method="vectorless",
                 query_type="GENERAL_SECURITY_QUERY",
-                ranking_explanation={"reason": "No evidence found for project"},
+                ranking_explanation={"reason": "Missing or empty project_id"},
             )
 
         # Step 1: Query Classification & Identifier Extraction
@@ -79,6 +77,9 @@ class VectorlessRetriever:
         target_ghsas = set(classified.ghsa_ids)
         target_purls = set(classified.purls)
         target_finding_ids = set(classified.finding_ids)
+        if query.finding_id:
+            target_finding_ids.add(query.finding_id)
+
         query_tokens = set(classified.tokens)
         # Filter out common query stop words from token matching
         STOP_WORDS = {
@@ -88,7 +89,7 @@ class VectorlessRetriever:
         }
         content_query_tokens = {t for t in query_tokens if t not in STOP_WORDS and len(t) > 2}
 
-        # Step 2: Extract Graph Neighborhood if graph and finding_id are present
+        # Step 2: Extract Graph Neighborhood if graph is present
         graph_connected_nodes: set[str] = set()
         if self.graph:
             anchor_nodes = set()
@@ -111,12 +112,56 @@ class VectorlessRetriever:
                     graph_connected_nodes.update(self.graph.predecessors(anchor))
                     graph_connected_nodes.update(self.graph.successors(anchor))
 
+        # Step 3: Bounded & Targeted Evidence Retrieval from Store
+        candidate_evidence_map: dict[str, EvidenceBase] = {}
+        has_specific_identifiers = bool(
+            target_finding_ids or target_cves or target_ghsas or target_purls or graph_connected_nodes
+        )
+
+        if has_specific_identifiers:
+            # Targeted retrieval: fetch only evidence directly matching query identifiers
+            for fid in target_finding_ids:
+                for ev in self.evidence_store.list_by_finding_in_memory(project_id, fid, scan_id=query.scan_id):
+                    candidate_evidence_map[ev.evidence_id] = ev
+            for cve in target_cves.union(target_ghsas):
+                for ev in self.evidence_store.list_by_vulnerability_in_memory(project_id, cve, scan_id=query.scan_id):
+                    candidate_evidence_map[ev.evidence_id] = ev
+            for purl in target_purls:
+                for ev in self.evidence_store.list_by_package_in_memory(project_id, purl, scan_id=query.scan_id):
+                    candidate_evidence_map[ev.evidence_id] = ev
+            for anchor in graph_connected_nodes:
+                for ev in self.evidence_store.list_by_graph_reference_in_memory(project_id, anchor):
+                    if query.scan_id is None or ev.scan_id == query.scan_id:
+                        candidate_evidence_map[ev.evidence_id] = ev
+        else:
+            # Fallback for general exploratory queries: fetch bounded candidate window
+            bounded_all = self.evidence_store.list_all_for_project_in_memory(project_id, scan_id=query.scan_id)
+            for ev in bounded_all[:100]:
+                candidate_evidence_map[ev.evidence_id] = ev
+
+        candidate_evidence = list(candidate_evidence_map.values())
+        if not candidate_evidence:
+            return RAGSearchResponse(
+                query=query.query,
+                project_id=project_id,
+                total_results=0,
+                results=[],
+                retrieval_method="vectorless",
+                query_type=intent.value,
+                ranking_explanation={"reason": "No evidence found matching query identifiers in project/scan context"},
+            )
+
         candidate_pool: list[dict[str, Any]] = []
 
-        # Step 3: Evaluate Candidate Evidence
-        for ev in all_tenant_evidence:
-            # 3A: Metadata Filtering
+        # Step 4: Evaluate Candidate Evidence
+        for ev in candidate_evidence:
+            # 4A: Metadata & Boundary Filtering
+            if ev.project_id != project_id:
+                continue
             if query.scan_id and ev.scan_id != query.scan_id:
+                continue
+            # If query specified an exact finding_id, exclude evidence belonging solely to an unrelated finding
+            if query.finding_id and ev.finding_id and ev.finding_id != query.finding_id:
                 continue
             if query.metadata_filters:
                 match_filters = True

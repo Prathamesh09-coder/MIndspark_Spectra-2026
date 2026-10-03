@@ -40,7 +40,10 @@ def create_evidence(
     metadata = metadata or {}
     pkg_id = package_id or purl or package
     if not evidence_id:
-        evidence_id = generate_evidence_id(project_id, source, content, purl or pkg_id, vulnerability_id)
+        raise RuntimeError(
+            "Member 2 is no longer allowed to generate its own canonical evidence IDs. "
+            "Evidence IDs must originate from Member 1."
+        )
     confidence = calculate_evidence_confidence(source_type, purl or pkg_id, version, content, metadata)
 
     ts = timestamp
@@ -77,23 +80,31 @@ def create_evidence(
 
 
 def generate_evidence_id(
-    project_id: str,
-    source: str,
-    content: str,
-    purl: str,
-    vulnerability_id: str,
+    project_id: str = "",
+    source: str = "",
+    content: str = "",
+    purl: str = "",
+    vulnerability_id: str = "",
+    *args: Any,
+    **kwargs: Any,
 ) -> str:
-    """Generate deterministic, collision-resistant evidence ID."""
-    raw = f"{project_id}:{source}:{purl}:{vulnerability_id}:{content[:64]}"
-    h = hashlib.sha256(raw.encode()).hexdigest()[:16]
-    return f"E-{h}"
+    """Deprecated: Member 2 must not generate evidence IDs."""
+    raise RuntimeError(
+        "Member 2 must not generate evidence IDs. "
+        "Canonical evidence IDs are generated exclusively by Member 1."
+    )
 
 
 def generate_canonical_evidence_id(
-    scan_id: str,
-    source: str,
-    bom_ref: str,
-    vulnerability_id: str,
+    scan_id: str = "",
+    source: str = "",
+    bom_ref: str = "",
+    vulnerability_id: str = "",
+    *args: Any,
+    **kwargs: Any,
 ) -> str:
-    """Generate canonical evidence ID adhering to evidence:{scan_id}:{source}:{bom_ref}:{vuln.id}."""
-    return f"evidence:{scan_id}:{source}:{bom_ref}:{vulnerability_id}"
+    """Forbidden in Member 2: Canonical evidence IDs are generated exclusively by Member 1."""
+    raise RuntimeError(
+        "Member 2 must not generate canonical evidence IDs. "
+        "Canonical evidence IDs are generated exclusively by Member 1."
+    )

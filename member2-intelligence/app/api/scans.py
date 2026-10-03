@@ -30,3 +30,36 @@ async def ingest_scan(
         return result
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/{scan_id}")
+async def get_scan_endpoint(
+    scan_id: str,
+    project_id: str = Query(..., description="Project / Tenant identifier"),
+) -> dict[str, Any]:
+    """Retrieve scan execution metadata strictly isolated by project_id."""
+    state = get_platform_state()
+    scan = state.get_scan(project_id, scan_id)
+    if not scan:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Scan '{scan_id}' not found in project '{project_id}'."
+        )
+    return scan
+
+
+@router.get("/{scan_id}/findings")
+async def get_scan_findings_endpoint(
+    scan_id: str,
+    project_id: str = Query(..., description="Project / Tenant identifier"),
+) -> list[dict[str, Any]]:
+    """Retrieve findings for a scan strictly isolated by project_id."""
+    state = get_platform_state()
+    scan = state.get_scan(project_id, scan_id)
+    if not scan:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Scan '{scan_id}' not found in project '{project_id}'."
+        )
+    proj_findings = state.findings.get(project_id, {})
+    return [f.model_dump() for f in proj_findings.values() if f.scan_id == scan_id]

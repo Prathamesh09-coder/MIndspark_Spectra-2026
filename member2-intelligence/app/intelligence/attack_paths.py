@@ -23,7 +23,7 @@ logger = get_logger("intelligence.attack_paths")
 class AttackPathEngine:
     """Computes deterministic attack paths connecting external entry points to vulnerabilities."""
 
-    def __init__(self, graph: nx.DiGraph):
+    def __init__(self, graph: Any):
         self.graph = graph
         self.traversal = GraphTraversal(graph)
         self.settings = get_settings()
@@ -36,6 +36,8 @@ class AttackPathEngine:
         """Generate all distinct attack paths leading to the given finding's package and CVE."""
         target_purl = finding.purl
         vuln_node_id = f"VULN:{finding.vulnerability_id}"
+        if not self.graph.has_node(vuln_node_id) and self.graph.has_node(f"vuln:{finding.vulnerability_id}"):
+            vuln_node_id = f"vuln:{finding.vulnerability_id}"
 
         if not self.graph.has_node(target_purl):
             logger.debug("target_purl_not_in_graph", purl=target_purl)
@@ -44,11 +46,11 @@ class AttackPathEngine:
         # Find entry point nodes (prioritize ENDPOINT as outermost perimeter)
         endpoint_nodes = [
             n for n, data in self.graph.nodes(data=True)
-            if data.get("node_type") == NodeType.ENDPOINT.value
+            if data.get("node_type") in (NodeType.ENDPOINT.value, "ENDPOINT")
         ]
         service_nodes = [
             n for n, data in self.graph.nodes(data=True)
-            if data.get("node_type") == NodeType.SERVICE.value
+            if data.get("node_type") in (NodeType.SERVICE.value, "SERVICE")
         ]
 
         if endpoint_nodes:
@@ -56,7 +58,8 @@ class AttackPathEngine:
         elif service_nodes:
             entry_nodes = service_nodes
         else:
-            entry_nodes = [f"PROJECT:{finding.project_id}"]
+            candidates = [f"PROJECT:{finding.project_id}", finding.project_id]
+            entry_nodes = [c for c in candidates if self.graph.has_node(c)] or [finding.project_id]
 
         discovered_paths: list[AttackPathBase] = []
 
