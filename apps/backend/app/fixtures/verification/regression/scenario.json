@@ -1,0 +1,65 @@
+{
+  "patch_result": {
+    "fix_id": "fix-regression",
+    "patch_applied": true
+  },
+  "fix": {
+    "fix_id": "fix-regression",
+    "package_id": "pkg:npm/lodash",
+    "package": "lodash",
+    "from_version": "4.17.15",
+    "to_version": "4.17.21",
+    "files_changed": [{"path": "package-lock.json", "change_type": "modified"}],
+    "status": "APPLIED"
+  },
+  "after_state": {
+    "schema_version": "1.0",
+    "state_id": "project-regression-after",
+    "scan_id": "project-regression-after",
+    "project_id": "project-regression",
+    "timestamp": "2026-01-01T00:00:00Z",
+    "status": "OK",
+    "dependencies": {
+      "total": 2,
+      "direct": 1,
+      "transitive": 1,
+      "packages": [
+        {"package_id": "pkg:npm/lodash@4.17.15", "name": "lodash", "version": "4.17.15", "purl": "pkg:npm/lodash@4.17.15", "relationship": "TRANSITIVE"},
+        {"package_id": "pkg:npm/example@1.0.0", "name": "example", "version": "1.0.0", "purl": "pkg:npm/example@1.0.0", "relationship": "DIRECT"}
+      ]
+    },
+    "vulnerabilities": {
+      "total": 2,
+      "findings": [
+        {"vulnerability_id": "GHSA-XXXX", "package_id": "pkg:npm/lodash@4.17.15", "package": "lodash", "version": "4.17.15", "severity": "HIGH", "status": "OPEN"},
+        {"vulnerability_id": "CVE-2026-0001", "package_id": "pkg:npm/example@1.0.0", "package": "example", "version": "1.0.0", "severity": "CRITICAL", "status": "OPEN"}
+      ]
+    },
+    "reachability": {"status": "UNKNOWN", "findings": []},
+    "attack_paths": {
+      "status": "AVAILABLE",
+      "total": 1,
+      "paths": [{"path_id": "AP-NEW-1", "entry_point": "POST /upload", "nodes": ["app", "example", "CVE-2026-0001"], "vulnerability_id": "CVE-2026-0001", "status": "OPEN"}]
+    },
+    "licenses": {
+      "status": "NON_COMPLIANT",
+      "findings": [{"package_id": "pkg:npm/example@1.0.0", "license": "GPL-3.0", "status": "NON_COMPLIANT"}]
+    },
+    "risk": {"status": "UNKNOWN", "overall": 90, "findings": []},
+    "evidence": {"evidence_ids": [], "source_scan_id": "project-regression-after"}
+  },
+  "owasp_result": {
+    "status": "PASS",
+    "scanner": "owasp-dep-scan",
+    "tool_version": "fixture-1.0",
+    "vulnerabilities_before": 1,
+    "vulnerabilities_after": 2,
+    "resolved": [],
+    "new": ["CVE-2026-0001"],
+    "raw_result": {"dependencies": [], "vulnerabilities": [{"id": "CVE-2026-0001"}]}
+  },
+  "execution_results": {
+    "build": {"status": "PASS", "exit_code": 0, "duration_ms": 10, "stdout": "build ok\n"},
+    "tests": {"status": "PASS", "exit_code": 0, "duration_ms": 20, "stdout": "tests ok\n"}
+  }
+}

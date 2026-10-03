@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chainguard-cli"
+version = "0.1.0"
+description = "ChainGuard security workflow CLI"
+requires-python = ">=3.11"
+
+[project.scripts]
+chainguard = "chainguard_cli.cli:main"
+
+[tool.setuptools]
+packages = ["chainguard_cli"]

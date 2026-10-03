@@ -1,0 +1,174 @@
+name: ChainGuard policy check
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Development fixture scenario
+        type: choice
+        options:
+          - success
+          - regression
+        default: success
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  chainguard:
+    runs-on: ubuntu-latest
+    env:
+      CHAINGUARD_API_URL: http://127.0.0.1:8000
+      DATABASE_URL: sqlite:////tmp/chainguard-ci.db
+      VERIFICATION_ID: ci-${{ github.run_id }}-${{ github.run_attempt }}
+      SCENARIO: ${{ github.event.inputs.scenario || 'success' }}
+      OWASP_DEPSCAN_COMMAND: ${{ vars.CHAINGUARD_OWASP_DEPSCAN_COMMAND }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install and start ChainGuard API and CLI
+        working-directory: apps/backend
+        shell: bash
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install -e .
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/chainguard-api.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/chainguard-api.pid"
+          for attempt in {1..30}; do
+            if python -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=1)'; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/chainguard-api.log"
+          exit 1
+
+      - name: Run ChainGuard verification CLI
+        id: verify
+        continue-on-error: true
+        working-directory: apps/backend
+        shell: bash
+        run: |
+          if [[ "$SCENARIO" == "regression" ]]; then
+            FIX_ID=fix-regression
+          else
+            FIX_ID=fix-success
+          fi
+          chainguard --api-url "$CHAINGUARD_API_URL" verify \
+            --project-path "$GITHUB_WORKSPACE" \
+            --project-id "$GITHUB_REPOSITORY" \
+            --fix-id "$FIX_ID" \
+            --target-vulnerability-id GHSA-XXXX \
+            --verification-id "$VERIFICATION_ID" \
+            --diff-id "diff-$VERIFICATION_ID" \
+            --scenario "$SCENARIO" \
+            --json
+
+      - name: Run configured OWASP dep-scan or development fixture
+        working-directory: apps/backend
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          from app.services.owasp import OwaspService
+          from app.services.sandbox import SandboxService
+          from dev.verification_mocks import FixtureOwaspResultAdapter
+
+          project = Path(os.environ["GITHUB_WORKSPACE"])
+          command = os.environ.get("OWASP_DEPSCAN_COMMAND", "").strip()
+          if command:
+              result = OwaspService(SandboxService(), command=command).scan(project)
+              print("OWASP scan used OWASP_DEPSCAN_COMMAND.")
+          else:
+              result = FixtureOwaspResultAdapter(os.environ["SCENARIO"]).scan(project)
+              print("OWASP_DEPSCAN_COMMAND is unset; using the existing development fixture.")
+
+          output = result.model_dump(mode="json")
+          Path(os.environ["RUNNER_TEMP"], "chainguard-owasp.json").write_text(
+              json.dumps(output), encoding="utf-8"
+          )
+          print(f"OWASP status: {result.status}")
+          PY
+
+      - name: Evaluate ChainGuard PolicyEngine
+        id: policy
+        working-directory: apps/backend
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          from app.schemas.security_diff import SecurityStateDiff
+          from app.schemas.security_state import SecurityState
+          from app.schemas.verification import VerificationResult
+          from app.services.owasp_normalizer import OwaspNormalizer
+          from app.services.policy import PolicyEngine
+          from chainguard_cli.client import ApiClient
+
+          client = ApiClient(os.environ["CHAINGUARD_API_URL"])
+          record = client.get(f"/api/history/{os.environ['VERIFICATION_ID']}")
+          verification = VerificationResult.model_validate(record["verification_result"])
+          diff_data = record["before_after_diff"]
+          owasp_data = json.loads(
+              Path(os.environ["RUNNER_TEMP"], "chainguard-owasp.json").read_text(encoding="utf-8")
+          )
+          diff_data["verification"]["owasp_rescan"] = owasp_data["status"]
+          diff = SecurityStateDiff.model_validate(diff_data)
+
+          if owasp_data["status"] == "PASS" and owasp_data.get("raw_result"):
+              after_state = OwaspNormalizer.normalize(
+                  owasp_data["raw_result"],
+                  project_id=verification.project_id,
+                  scan_id=f"ci-{os.environ['VERIFICATION_ID']}-owasp",
+              )
+              before_state = SecurityState.model_validate(record["before_security_state"])
+              from app.services.security_diff import BeforeAfterDiffService
+              diff.vulnerabilities = BeforeAfterDiffService().compare_vulnerabilities(
+                  before_state, after_state
+              )
+          else:
+              after_state = SecurityState.model_validate(record["after_security_state"])
+
+          result = PolicyEngine().evaluate(
+              security_state=after_state,
+              diff=diff,
+              verification=verification,
+          )
+          decision = result.decision
+          print(f"ChainGuard policy decision: {decision}")
+          for reason in result.reasons:
+              print(f"- {reason.decision} [{reason.rule}]: {reason.message}")
+
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          with summary.open("a", encoding="utf-8") as report:
+              report.write(f"## ChainGuard: {decision}\n\n")
+              report.write(f"Verification: `{verification.status}`\n\n")
+              report.write(f"OWASP: `{owasp_data['status']}`\n\n")
+              if result.reasons:
+                  report.write("| Decision | Rule | Reason |\n|---|---|---|\n")
+                  for reason in result.reasons:
+                      message = reason.message.replace("|", "\\|")
+                      report.write(f"| {reason.decision} | `{reason.rule}` | {message} |\n")
+              else:
+                  report.write("No policy rules were triggered.\n")
+
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+              output.write(f"decision={decision}\n")
+          sys.exit({"PASS": 0, "BLOCK": 20, "REVIEW": 10}[decision])
+          PY

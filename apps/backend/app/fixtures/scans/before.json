@@ -1,0 +1,35 @@
+{
+  "dependencies": [
+    {
+      "name": "lodash",
+      "version": "4.17.15",
+      "purl": "pkg:npm/lodash@4.17.15",
+      "direct": false
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "id": "GHSA-XXXX",
+      "package": "lodash",
+      "version": "4.17.15",
+      "severity": "HIGH",
+      "status": "OPEN"
+    }
+  ],
+  "attack_paths": [
+    {
+      "id": "AP-001",
+      "entry_point": "POST /upload",
+      "dependency_path": [
+        "app",
+        "express",
+        "lodash"
+      ],
+      "vulnerability_id": "GHSA-XXXX",
+      "status": "OPEN"
+    }
+  ],
+  "licenses": [],
+  "risk_level": "HIGH",
+  "risk_score": 82
+}

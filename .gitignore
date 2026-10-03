@@ -2,23 +2,31 @@
 __pycache__/
 *.py[cod]
 *$py.class
+*.swp
+*.swo
 
 # Environments
 .env
+.env.*
+!.env.example
 .venv
+.venv/
 env/
 venv/
 ENV/
 env.bak/
 venv.bak/
 
-# Database files
+# Database files & data
 *.db
+*.sqlite
 *.sqlite3
+apps/backend/data/
 
-# Test caches
+# Test caches & coverage
 .pytest_cache/
 .coverage
+.coverage.*
 htmlcov/
 
 # Node & Frontend
@@ -28,9 +36,17 @@ dist/
 out/
 build/
 .turbo/
+*.egg-info/
 
-# Local configuration / IDEs
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+
+# Editors and operating systems
 .vscode/
 .idea/
-*.swp
-*.swo
+.DS_Store
+Thumbs.db
+Desktop.ini
+
