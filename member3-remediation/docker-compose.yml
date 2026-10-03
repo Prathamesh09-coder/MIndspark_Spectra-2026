@@ -1,0 +1,14 @@
+services:
+  member3-remediation:
+    build: .
+    container_name: chainguard-member3-remediation
+    ports:
+      - "8002:8002"
+    environment:
+      - APP_ENV=development
+      - PORT=8002
+      - TEMP_WORKSPACE_BASE_DIR=/tmp/chainguard_workspaces
+    volumes:
+      - /tmp/chainguard_workspaces:/tmp/chainguard_workspaces
+      - ./app:/app/app
+    restart: unless-stopped
