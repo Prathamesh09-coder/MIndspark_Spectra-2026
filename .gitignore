@@ -21,6 +21,14 @@ venv.bak/
 .coverage
 htmlcov/
 
+# Node & Frontend
+node_modules/
+.next/
+dist/
+out/
+build/
+.turbo/
+
 # Local configuration / IDEs
 .vscode/
 .idea/
