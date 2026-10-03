@@ -1,0 +1,56 @@
+name: binary tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+      fail-fast: false
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Install uv
+      uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9  # v9.0.0
+      with:
+        python-version: ${{ matrix.python-version }}
+    - name: Trim CI agent
+      run: |
+        chmod +x contrib/free_disk_space.sh
+        ./contrib/free_disk_space.sh
+    - uses: oras-project/setup-oras@1d808f7d7f6995cc68b7bf507bfe5c5446e1dc9d  # v2.0.1
+    - name: Display Python version
+      run: python -c "import sys; print(sys.version)"
+    - name: Install dependencies
+      run: |
+        uv sync --all-extras --all-packages --dev
+        npm install -g @cyclonedx/cdxgen
+    - name: Test binaries
+      run: |
+        mkdir -p ${RUNNER_TEMP}/bintests ${RUNNER_TEMP}/blintdb
+        uv pip install blake3
+        curl -LO https://github.com/pkgforge/soar/releases/download/v0.5.13/soar-x86_64-linux
+        chmod +x soar-x86_64-linux
+        mv soar-x86_64-linux /usr/local/bin/soar
+        soar install altair
+        soar install rclone
+        soar install rustscan
+        uv run depscan --no-banner --src ${HOME}/.local/share/soar/bin --reports-dir ${GITHUB_WORKSPACE}/bintests -t binary
+        ls -lh ${GITHUB_WORKSPACE}/bintests
+        rm -rf ${HOME}/.local/share/soar ${VDB_HOME} ${RUNNER_TEMP}/cdxgen-temp
+      env:
+        BLINTDB_IMAGE_URL: "ghcr.io/appthreat/blintdb-meson:v1"
+        BLINTDB_HOME: ${{ runner.temp }}/blintdb
+        VDB_HOME: ${{ runner.temp }}/vdb_data_bin
+        CDXGEN_TEMP_DIR: ${{ runner.temp }}/cdxgen-temp
+        SCAN_DEBUG_MODE: debug
+        VDB_DATABASE_URL: "ghcr.io/appthreat/vdbxz-app-2y:v6.7.x"

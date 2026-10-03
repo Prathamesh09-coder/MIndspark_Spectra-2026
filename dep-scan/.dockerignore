@@ -1,0 +1,13 @@
+__pycache__
+docs
+test
+.*
+test*
+contrib
+*.sh
+documentation
+devenv.*
+dist
+*egg-info
+local.properties
+docker-compose.yml
