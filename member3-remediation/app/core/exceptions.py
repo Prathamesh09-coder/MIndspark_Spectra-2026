@@ -34,3 +34,7 @@ class RollbackError(RemediationError):
 
 class SolverInfeasibleError(RemediationError):
     """Raised when minimal-fix solver cannot find a feasible resolution."""
+
+
+class TenantIsolationViolationError(ValueError, RemediationError):
+    """Raised when an operation violates tenant, project, or scan boundaries."""

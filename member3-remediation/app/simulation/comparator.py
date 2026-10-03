@@ -61,14 +61,14 @@ class SimulationComparator:
                     VulnerabilityDiff(
                         cve_id=f.get("id") or f.get("cve_id") or "UNKNOWN",
                         package=f.get("package") or f.get("package_name") or "",
-                        version=f.get("version", ""),
+                        version=str(f.get("version") or f.get("package_version") or ""),
                         status=VulnerabilityStatus.RESOLVED,
-                        severity=f.get("severity", "MEDIUM").upper(),
+                        severity=str(f.get("severity") or "MEDIUM").upper(),
                         cvss_score=f.get("cvss_score"),
-                        description=f.get("description", ""),
-                        reachability=f.get("reachability", "UNKNOWN"),
-                        attack_paths_count=f.get("attack_paths_count", 0),
-                        blast_radius_score=f.get("blast_radius_score", 0.0),
+                        description=str(f.get("description") or ""),
+                        reachability=str(f.get("reachability") or "UNKNOWN"),
+                        attack_paths_count=int(f.get("attack_paths_count") or 0),
+                        blast_radius_score=float(f.get("blast_radius_score") or 0.0),
                     )
                 )
             else:
@@ -76,14 +76,14 @@ class SimulationComparator:
                     VulnerabilityDiff(
                         cve_id=f.get("id") or f.get("cve_id") or "UNKNOWN",
                         package=f.get("package") or f.get("package_name") or "",
-                        version=f.get("version", ""),
+                        version=str(f.get("version") or f.get("package_version") or ""),
                         status=VulnerabilityStatus.PERSISTING,
-                        severity=f.get("severity", "MEDIUM").upper(),
+                        severity=str(f.get("severity") or "MEDIUM").upper(),
                         cvss_score=f.get("cvss_score"),
-                        description=f.get("description", ""),
-                        reachability=f.get("reachability", "UNKNOWN"),
-                        attack_paths_count=f.get("attack_paths_count", 0),
-                        blast_radius_score=f.get("blast_radius_score", 0.0),
+                        description=str(f.get("description") or ""),
+                        reachability=str(f.get("reachability") or "UNKNOWN"),
+                        attack_paths_count=int(f.get("attack_paths_count") or 0),
+                        blast_radius_score=float(f.get("blast_radius_score") or 0.0),
                     )
                 )
 
@@ -92,14 +92,14 @@ class SimulationComparator:
                 diff_entry = VulnerabilityDiff(
                     cve_id=f.get("id") or f.get("cve_id") or "UNKNOWN",
                     package=f.get("package") or f.get("package_name") or "",
-                    version=f.get("version", ""),
+                    version=str(f.get("version") or f.get("package_version") or ""),
                     status=VulnerabilityStatus.NEW_REGRESSION,
-                    severity=f.get("severity", "MEDIUM").upper(),
+                    severity=str(f.get("severity") or "MEDIUM").upper(),
                     cvss_score=f.get("cvss_score"),
-                    description=f.get("description", ""),
-                    reachability=f.get("reachability", "UNKNOWN"),
-                    attack_paths_count=f.get("attack_paths_count", 0),
-                    blast_radius_score=f.get("blast_radius_score", 0.0),
+                    description=str(f.get("description") or ""),
+                    reachability=str(f.get("reachability") or "UNKNOWN"),
+                    attack_paths_count=int(f.get("attack_paths_count") or 0),
+                    blast_radius_score=float(f.get("blast_radius_score") or 0.0),
                 )
                 new_regressions.append(diff_entry)
                 # Case 2: New CVE introduced -> REGRESSION

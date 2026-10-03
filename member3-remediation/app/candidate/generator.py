@@ -23,6 +23,25 @@ logger = get_logger("candidate_generator")
 class CandidateGenerator:
     """Generates feasible candidate fixes for security findings."""
 
+    def generate_candidates(
+        self,
+        finding: dict[str, Any] | Any,
+        manifest_path: str = "",
+        prefer_patch_only: bool = False,
+    ) -> list[RemediationCandidate]:
+        """Convenience method to generate candidates from either dict or Member2FindingContract."""
+        if hasattr(finding, "model_dump"):
+            payload = finding.model_dump()
+        elif isinstance(finding, dict):
+            payload = finding
+        else:
+            payload = dict(finding)
+        return self.generate_candidates_for_finding(
+            payload,
+            manifest_path=manifest_path,
+            prefer_patch_only=prefer_patch_only,
+        )
+
     def generate_candidates_for_finding(
         self,
         finding: dict[str, Any],
@@ -30,9 +49,16 @@ class CandidateGenerator:
         prefer_patch_only: bool = False,
     ) -> list[RemediationCandidate]:
         """Generate structured fix candidates for a specific vulnerability finding."""
-        cve_id = finding.get("id") or finding.get("cve_id") or finding.get("name") or "CVE-UNKNOWN"
-        package_name = finding.get("package") or finding.get("package_name") or finding.get("purl", "")
-        current_version = finding.get("version") or finding.get("current_version") or "UNKNOWN"
+        # Canonical Member 1/2 identity preservation
+        project_id = finding.get("project_id") or "default-project"
+        scan_id = finding.get("scan_id") or ""
+        finding_id = finding.get("finding_id") or finding.get("id") or ""
+        purl = finding.get("purl") or ""
+        evidence_ids = list(finding.get("evidence_ids") or [])
+
+        cve_id = finding.get("cve_id") or finding.get("vulnerability_id") or finding.get("id") or finding.get("name") or "CVE-UNKNOWN"
+        package_name = finding.get("package") or finding.get("package_name") or purl or ""
+        current_version = finding.get("version") or finding.get("package_version") or finding.get("current_version") or "UNKNOWN"
         ecosystem = finding.get("ecosystem") or self._detect_ecosystem(manifest_path)
         is_transitive = finding.get("is_transitive", False)
         dependents_count = finding.get("dependents_count", 1)
@@ -51,6 +77,11 @@ class CandidateGenerator:
             candidates.append(
                 RemediationCandidate(
                     id=cand_id,
+                    project_id=project_id,
+                    scan_id=scan_id,
+                    finding_id=finding_id,
+                    purl=purl,
+                    evidence_ids=evidence_ids,
                     cve_id=cve_id,
                     package_name=package_name,
                     ecosystem=ecosystem,
@@ -91,6 +122,11 @@ class CandidateGenerator:
             candidates.append(
                 RemediationCandidate(
                     id=cand_id,
+                    project_id=project_id,
+                    scan_id=scan_id,
+                    finding_id=finding_id,
+                    purl=purl,
+                    evidence_ids=evidence_ids,
                     cve_id=cve_id,
                     package_name=package_name,
                     ecosystem=ecosystem,
@@ -114,6 +150,11 @@ class CandidateGenerator:
                 candidates.append(
                     RemediationCandidate(
                         id=override_cand_id,
+                        project_id=project_id,
+                        scan_id=scan_id,
+                        finding_id=finding_id,
+                        purl=purl,
+                        evidence_ids=evidence_ids,
                         cve_id=cve_id,
                         package_name=package_name,
                         ecosystem=ecosystem,
@@ -136,6 +177,11 @@ class CandidateGenerator:
             candidates.append(
                 RemediationCandidate(
                     id=pin_cand_id,
+                    project_id=project_id,
+                    scan_id=scan_id,
+                    finding_id=finding_id,
+                    purl=purl,
+                    evidence_ids=evidence_ids,
                     cve_id=cve_id,
                     package_name=package_name,
                     ecosystem=ecosystem,
@@ -160,6 +206,11 @@ class CandidateGenerator:
             candidates.append(
                 RemediationCandidate(
                     id=f"cand-repl-{uuid.uuid4().hex[:8]}",
+                    project_id=project_id,
+                    scan_id=scan_id,
+                    finding_id=finding_id,
+                    purl=purl,
+                    evidence_ids=evidence_ids,
                     cve_id=cve_id,
                     package_name=package_name,
                     ecosystem=ecosystem,

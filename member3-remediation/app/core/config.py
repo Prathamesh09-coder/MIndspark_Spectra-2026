@@ -46,6 +46,30 @@ class Settings(BaseSettings):
     # Member 2 Service URL
     member2_api_url: str = "http://localhost:8000"
 
+    # Intelligence & Analysis Defaults
+    attack_path_max_depth: int = 10
+    attack_path_severity_weight: float = 0.40
+    attack_path_reachability_weight: float = 0.35
+    attack_path_depth_weight: float = 0.25
+
+    blast_radius_dependents_weight: float = 0.20
+    blast_radius_services_weight: float = 0.20
+    blast_radius_endpoints_weight: float = 0.20
+    blast_radius_attack_paths_weight: float = 0.20
+    blast_radius_centrality_weight: float = 0.20
+
+    choke_point_dependent_threshold: int = 3
+    choke_point_centrality_threshold: float = 0.1
+
+    contextual_risk_severity_weight: float = 0.30
+    contextual_risk_reachability_weight: float = 0.25
+    contextual_risk_attack_path_weight: float = 0.20
+    contextual_risk_blast_radius_weight: float = 0.15
+    contextual_risk_choke_point_weight: float = 0.10
+    contextual_risk_critical_threshold: float = 80.0
+    contextual_risk_high_threshold: float = 60.0
+    contextual_risk_medium_threshold: float = 40.0
+
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() in ("production", "prod")

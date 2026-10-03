@@ -150,6 +150,25 @@ class RemediationDB:
                 return VerificationResult.model_validate_json(row["result_json"])
             return None
 
+    def get_simulation_isolated(self, simulation_id: str, project_id: str) -> SimulationResult | None:
+        """Retrieve simulation by ID strictly validating project ownership."""
+        sim = self.get_simulation(simulation_id)
+        if sim and sim.project_id == project_id:
+            return sim
+        return None
+
+    def list_simulations_by_project(self, project_id: str) -> list[SimulationResult]:
+        """List all simulations strictly for a given project."""
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT result_json FROM remediation_simulations WHERE project_id = ? ORDER BY timestamp DESC",
+                (project_id,),
+            )
+            rows = cursor.fetchall()
+            return [SimulationResult.model_validate_json(r["result_json"]) for r in rows]
+
     def store_patch(self, patch: PatchApplyResult, project_id: str = "default-project") -> None:
         """Save patch application record."""
         with sqlite3.connect(self.db_path) as conn:

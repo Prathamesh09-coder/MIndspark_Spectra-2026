@@ -37,6 +37,19 @@ class MinimalFixSolver:
         4. Detect shared choke-point dependencies (e.g. B serving A, D, E)
         5. Zero randomness -> perfectly deterministic output
         """
+        # Enforce strict project and scan isolation across candidate pool
+        from app.core.exceptions import TenantIsolationViolationError
+
+        projects = {c.project_id for c in candidates if c.project_id}
+        scans = {c.scan_id for c in candidates if c.scan_id}
+        if len(projects) > 1:
+            raise TenantIsolationViolationError(f"Cross-project isolation violation: candidates span multiple projects {projects}")
+        if len(scans) > 1:
+            raise TenantIsolationViolationError(f"Cross-scan isolation violation: candidates span multiple scans {scans}")
+
+        target_project_id = next(iter(projects), "default-project")
+        target_scan_id = next(iter(scans), "")
+
         # Deterministic stable sort of candidates
         sorted_candidates = sorted(
             candidates,
@@ -57,6 +70,8 @@ class MinimalFixSolver:
         if not sorted_candidates:
             return MinimalFixPlan(
                 plan_id=plan_id,
+                project_id=target_project_id,
+                scan_id=target_scan_id,
                 total_vulnerabilities_addressed=0,
                 total_packages_modified=0,
                 overall_breaking_risk_score=0.0,
@@ -132,6 +147,8 @@ class MinimalFixSolver:
 
         return MinimalFixPlan(
             plan_id=plan_id,
+            project_id=target_project_id,
+            scan_id=target_scan_id,
             total_vulnerabilities_addressed=len(covered_cves),
             total_packages_modified=len(chosen_packages),
             overall_breaking_risk_score=overall_risk,

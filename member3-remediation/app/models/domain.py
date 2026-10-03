@@ -64,7 +64,7 @@ class VerificationStatus(str, Enum):
 
 
 class RemediationCandidate(BaseModel):
-    """A proposed dependency fix candidate."""
+    """A proposed dependency fix candidate retaining exact canonical evidence provenance."""
     id: str = Field(description="Unique candidate ID")
     cve_id: str = Field(description="Associated CVE ID or vulnerability identifier")
     package_name: str = Field(description="Package/dependency identifier")
@@ -85,6 +85,16 @@ class RemediationCandidate(BaseModel):
     evidence_source: str = Field(default="", description="Provenance / source establishing this candidate")
     confidence: float = Field(default=1.0, ge=0.0, le=1.0, description="Confidence in candidate fix")
     fix_details: dict[str, Any] = Field(default_factory=dict, description="Ecosystem specific metadata")
+
+    # Canonical Member 1/2 provenance and tenant isolation fields
+    project_id: str = Field(default="default-project", description="Originating project identifier")
+    scan_id: str = Field(default="", description="Originating scan execution identifier")
+    finding_id: str = Field(default="", description="Originating finding identifier")
+    purl: str = Field(default="", description="Originating Package URL")
+    evidence_ids: list[str] = Field(
+        default_factory=list,
+        description="Canonical Member 1/2 evidence record IDs",
+    )
 
 
 class VulnerabilityDiff(BaseModel):
@@ -179,12 +189,19 @@ class VerificationResult(BaseModel):
 class MinimalFixPlan(BaseModel):
     """Optimal minimal fix plan minimizing package bumps while maximizing resolved CVEs."""
     plan_id: str
+    project_id: str = "default-project"
+    scan_id: str = ""
     total_vulnerabilities_addressed: int = 0
     total_packages_modified: int = 0
     overall_breaking_risk_score: float = 0.0
     recommended_candidates: list[RemediationCandidate] = Field(default_factory=list)
     shared_dependencies_detected: list[str] = Field(default_factory=list)
     tradeoff_notes: list[str] = Field(default_factory=list)
+
+    @property
+    def selected_fixes(self) -> list[RemediationCandidate]:
+        """Convenience alias for recommended candidates."""
+        return self.recommended_candidates
 
 
 class RemediationExplanation(BaseModel):
