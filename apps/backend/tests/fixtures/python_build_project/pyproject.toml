@@ -1,0 +1,3 @@
+[tool.chainguard]
+build-command = ["python", "-c", "print('fixture build')"]
+test-command = ["python", "-m", "pytest"]

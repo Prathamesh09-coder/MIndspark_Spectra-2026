@@ -1,0 +1,54 @@
+{
+  "patch_result": {
+    "fix_id": "fix-success",
+    "patch_applied": true
+  },
+  "fix": {
+    "fix_id": "fix-success",
+    "package_id": "pkg:npm/lodash",
+    "package": "lodash",
+    "from_version": "4.17.15",
+    "to_version": "4.17.21",
+    "files_changed": [{"path": "package-lock.json", "change_type": "modified"}],
+    "status": "APPLIED"
+  },
+  "after_state": {
+    "dependencies": [
+      {
+        "name": "lodash",
+        "version": "4.17.21",
+        "purl": "pkg:npm/lodash@4.17.21",
+        "direct": false
+      }
+    ],
+    "vulnerabilities": [],
+    "attack_paths": [],
+    "licenses": [],
+    "risk_level": "LOW",
+    "risk_score": 18
+  },
+  "owasp_result": {
+    "status": "PASS",
+    "scanner": "owasp-dep-scan",
+    "tool_version": "fixture-1.0",
+    "vulnerabilities_before": 1,
+    "vulnerabilities_after": 0,
+    "resolved": ["GHSA-XXXX"],
+    "new": [],
+    "raw_result": {
+      "dependencies": [
+        {
+          "name": "lodash",
+          "version": "4.17.21",
+          "purl": "pkg:npm/lodash@4.17.21",
+          "direct": false
+        }
+      ],
+      "vulnerabilities": []
+    }
+  },
+  "execution_results": {
+    "build": {"status": "PASS", "exit_code": 0, "duration_ms": 10, "stdout": "build ok\n"},
+    "tests": {"status": "PASS", "exit_code": 0, "duration_ms": 20, "stdout": "tests ok\n"}
+  }
+}

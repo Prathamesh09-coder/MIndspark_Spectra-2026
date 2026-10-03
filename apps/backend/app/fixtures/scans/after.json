@@ -1,0 +1,15 @@
+{
+  "dependencies": [
+    {
+      "name": "lodash",
+      "version": "4.17.21",
+      "purl": "pkg:npm/lodash@4.17.21",
+      "direct": false
+    }
+  ],
+  "vulnerabilities": [],
+  "attack_paths": [],
+  "licenses": [],
+  "risk_level": "LOW",
+  "risk_score": 18
+}
