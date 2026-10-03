@@ -17,8 +17,10 @@ class EvidenceValidator:
         self,
         project_id: str,
         cited_ids: list[str],
+        scan_id: str | None = None,
+        finding_id: str | None = None,
     ) -> CheckResult:
-        """Verify that every cited evidence ID exists in the tenant's evidence store."""
+        """Verify that every cited evidence ID exists in the tenant's evidence store and belongs to authorized context."""
         if not cited_ids:
             return CheckResult(
                 check_name="evidence_citation_existence",
@@ -28,9 +30,19 @@ class EvidenceValidator:
 
         missing_or_unauthorized: list[str] = []
         for eid in cited_ids:
-            ev = self.evidence_store.get_by_id_in_memory(project_id, eid)
+            ev = self.evidence_store.get_by_id_in_memory(project_id, eid, scan_id=scan_id)
             if not ev:
                 missing_or_unauthorized.append(eid)
+                continue
+            if ev.project_id != project_id:
+                missing_or_unauthorized.append(eid)
+                continue
+            if finding_id and ev.finding_id and ev.finding_id != finding_id:
+                missing_or_unauthorized.append(eid)
+                continue
+            if scan_id and ev.scan_id and ev.scan_id != scan_id:
+                missing_or_unauthorized.append(eid)
+                continue
 
         if missing_or_unauthorized:
             return CheckResult(
@@ -38,7 +50,7 @@ class EvidenceValidator:
                 passed=False,
                 status=ValidationStatus.REJECTED_CLAIM,
                 details=f"Unrecognized or cross-project evidence IDs: {missing_or_unauthorized}",
-                rejection_reason=f"Evidence IDs {missing_or_unauthorized} do not exist in the project evidence store.",
+                rejection_reason=f"Evidence IDs {missing_or_unauthorized} do not exist in authorized project context.",
             )
 
         return CheckResult(

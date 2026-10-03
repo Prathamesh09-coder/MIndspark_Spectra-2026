@@ -9,7 +9,9 @@ from app.schemas.enums import (
     ReachabilityStatus,
     SeverityLevel,
     ValidationStatus,
+    ContextualRiskTier,
 )
+from app.schemas.contextual_risk import ContextualRiskResult
 from app.schemas.finding import FindingBase, FindingCreate, FindingRead
 from app.schemas.dependency import DependencyBase, DependencyCreate, DependencyRead
 from app.schemas.graph import (
@@ -74,4 +76,6 @@ __all__ = [
     "AIClaim",
     "CheckResult",
     "ValidationResult",
+    "ContextualRiskTier",
+    "ContextualRiskResult",
 ]

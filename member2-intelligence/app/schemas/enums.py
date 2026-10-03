@@ -100,3 +100,12 @@ class ValidationStatus(str, Enum):
     FAIL = "FAIL"
     REJECTED_CLAIM = "REJECTED_CLAIM"
     WARNING = "WARNING"
+
+
+class ContextualRiskTier(str, Enum):
+    """Contextual risk prioritization classification."""
+    CRITICAL = "CRITICAL"
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+    UNKNOWN = "UNKNOWN"

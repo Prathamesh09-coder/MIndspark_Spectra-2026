@@ -211,66 +211,15 @@ class ScanManager:
                 raise RuntimeError("OWASP Execution failed.")
             successful_stages.append(current_stage)
 
-            # 4. NORMALIZE
-            current_stage = "NORMALIZE"
-            self.update_scan(scan_id, current_stage)
-            logger.info(f"Scan {scan_id} [NORMALIZE]: Normalizing results")
-            normalizer = DepScanNormalizer()
-            normalized_result = normalizer.normalize(execution_result)
-            logger.info(f"Scan {scan_id} [NORMALIZE]: Extracted {len(normalized_result.packages)} packages")
-            successful_stages.append(current_stage)
-            
-            # 5. BUILD_EVIDENCE_GRAPH
-            current_stage = "BUILD_EVIDENCE_GRAPH"
-            self.update_scan(scan_id, current_stage)
-            graph = EvidenceGraph()
-            graph.build_from_normalized_result(normalized_result)
-            
-            from chainguard.status import AnalysisStatus, StatusCode
-            normalized_result.graph_construction_status = AnalysisStatus(StatusCode.OK, reason="Graph constructed successfully")
-            
-            # Save graph explicitly to result_refs so we can compare full state later
-            import tempfile, os
-            # Use temp directory or similar for persistence in this implementation
-            graph_path = os.path.join(tempfile.gettempdir(), f"graph_{scan_id}.json")
-            with open(graph_path, "w") as f:
-                f.write(graph.to_json())
-            
-            refs = execution_result.raw_result_refs.copy()
-            refs.append(graph_path)
-            self.update_scan(scan_id, current_stage, result_refs=refs)
-            successful_stages.append(current_stage)
-            
-            # 6. STORE_EVIDENCE
-            current_stage = "STORE_EVIDENCE"
-            self.update_scan(scan_id, current_stage)
-            logger.info(f"Scan {scan_id} [STORE_EVIDENCE]: Persisting to database")
-            evidence_nodes = [n for n in graph.nodes.values() if n["label"] == "Evidence"]
-            
-            timestamp = datetime.now(timezone.utc).isoformat()
-            for ev_node in evidence_nodes:
-                ev_id = ev_node["id"]
-                props = ev_node["properties"]
-                
-                store.store_evidence(
-                    evidence_id=ev_id,
-                    scan_id=scan_id,
-                    project_id=project_id,
-                    timestamp=timestamp,
-                    source=props.get("source", "unknown"),
-                    tool_name=execution_result.engine_name,
-                    tool_version=execution_result.engine_version,
-                    analysis_status="NEW",
-                    package_id=props.get("package_id"),
-                    vulnerability_id=props.get("vuln_id"),
-                    raw_result={"bom_ref": props.get("bom_ref")}, 
-                    graph_references={"graph_node_id": ev_id}
-                )
-            successful_stages.append(current_stage)
-                
-            self.update_scan(scan_id, "COMPLETED")
-            logger.info(f"Scan {scan_id} [COMPLETED]: Pipeline completed successfully")
-            return scan_id
+            return self.run_scan_pipeline_from_results(
+                raw_result_refs=execution_result.raw_result_refs,
+                project_id=project_id,
+                store=store,
+                scan_id=scan_id,
+                engine_name=execution_result.engine_name,
+                engine_version=execution_result.engine_version,
+                successful_stages=successful_stages,
+            )
             
         except Exception as e:
             logger.error(f"Scan {scan_id} [{current_stage}]: Failed due to {type(e).__name__} - {str(e)}")
@@ -284,3 +233,126 @@ class ScanManager:
             status = "PARTIAL_SUCCESS" if "STORE_RAW_RESULT" in successful_stages else "FAILED"
             self.update_scan(scan_id, status, error_info=json.dumps(error_details))
             return scan_id
+
+    def run_scan_pipeline_from_results(
+        self,
+        raw_result_refs: List[str],
+        project_id: str,
+        store: EvidenceStore,
+        scan_id: Optional[str] = None,
+        engine_name: str = "owasp-dep-scan",
+        engine_version: str = "5.0.0",
+        successful_stages: Optional[List[str]] = None,
+    ) -> str:
+        """Processes raw scan execution result files through Member 1 normalization,
+        graph construction, and evidence persistence pipeline.
+        """
+        if not scan_id:
+            scan_id = self.start_scan(project_id)
+        else:
+            if not self.get_scan(scan_id):
+                with sqlite3.connect(self.db_path) as conn:
+                    conn.execute('''
+                        INSERT INTO scans (scan_id, project_id, status, start_time)
+                        VALUES (?, ?, ?, ?)
+                    ''', (scan_id, project_id, "START_SCAN", datetime.now(timezone.utc).isoformat()))
+
+        successful_stages = list(successful_stages or [])
+        current_stage = "STORE_RAW_RESULT"
+        try:
+            # 3. STORE_RAW_RESULT
+            self.update_scan(
+                scan_id,
+                current_stage,
+                result_refs=raw_result_refs,
+                engine_metadata={"engine": engine_name, "version": engine_version},
+                execution_status="SUCCESS",
+            )
+            successful_stages.append(current_stage)
+
+            # 4. NORMALIZE
+            current_stage = "NORMALIZE"
+            self.update_scan(scan_id, current_stage)
+            logger.info(f"Scan {scan_id} [NORMALIZE]: Normalizing results")
+            from chainguard.models import ScanExecutionResult
+            exec_res = ScanExecutionResult(
+                scan_id=scan_id,
+                project_id=project_id,
+                start_time="",
+                end_time="",
+                duration=0.0,
+                engine_name=engine_name,
+                engine_version=engine_version,
+                exit_status=0,
+                execution_status="SUCCESS",
+                stdout_ref="",
+                stderr_ref="",
+                raw_result_refs=raw_result_refs,
+                error_info=None,
+            )
+            normalizer = DepScanNormalizer()
+            normalized_result = normalizer.normalize(exec_res)
+            logger.info(f"Scan {scan_id} [NORMALIZE]: Extracted {len(normalized_result.packages)} packages")
+            successful_stages.append(current_stage)
+
+            # 5. BUILD_EVIDENCE_GRAPH
+            current_stage = "BUILD_EVIDENCE_GRAPH"
+            self.update_scan(scan_id, current_stage)
+            graph = EvidenceGraph()
+            graph.build_from_normalized_result(normalized_result)
+
+            from chainguard.status import AnalysisStatus, StatusCode
+            normalized_result.graph_construction_status = AnalysisStatus(StatusCode.OK, reason="Graph constructed successfully")
+
+            import tempfile, os
+            graph_path = os.path.join(tempfile.gettempdir(), f"graph_{scan_id}.json")
+            with open(graph_path, "w", encoding="utf-8") as f:
+                f.write(graph.to_json())
+
+            refs = list(raw_result_refs)
+            refs.append(graph_path)
+            self.update_scan(scan_id, current_stage, result_refs=refs)
+            successful_stages.append(current_stage)
+
+            # 6. STORE_EVIDENCE
+            current_stage = "STORE_EVIDENCE"
+            self.update_scan(scan_id, current_stage)
+            logger.info(f"Scan {scan_id} [STORE_EVIDENCE]: Persisting to database")
+            evidence_nodes = [n for n in graph.nodes.values() if n["label"] == "Evidence"]
+
+            timestamp = datetime.now(timezone.utc).isoformat()
+            for ev_node in evidence_nodes:
+                ev_id = ev_node["id"]
+                props = ev_node["properties"]
+                store.store_evidence(
+                    evidence_id=ev_id,
+                    scan_id=scan_id,
+                    project_id=project_id,
+                    timestamp=timestamp,
+                    source=props.get("source", "unknown"),
+                    tool_name=engine_name,
+                    tool_version=engine_version,
+                    analysis_status="NEW",
+                    package_id=props.get("package_id"),
+                    vulnerability_id=props.get("vuln_id"),
+                    raw_result={"bom_ref": props.get("bom_ref")},
+                    graph_references={"graph_node_id": ev_id},
+                )
+            successful_stages.append(current_stage)
+
+            self.update_scan(scan_id, "COMPLETED")
+            logger.info(f"Scan {scan_id} [COMPLETED]: Pipeline completed successfully")
+            return scan_id
+
+        except Exception as e:
+            logger.error(f"Scan {scan_id} [{current_stage}]: Failed due to {type(e).__name__} - {str(e)}")
+            error_details = {
+                "failed_stage": current_stage,
+                "error_type": type(e).__name__,
+                "error_message": str(e),
+                "successful_stages": successful_stages,
+            }
+            status = "PARTIAL_SUCCESS" if "STORE_RAW_RESULT" in successful_stages else "FAILED"
+            self.update_scan(scan_id, status, error_info=json.dumps(error_details))
+            return scan_id
+

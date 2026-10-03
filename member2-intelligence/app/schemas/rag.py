@@ -34,6 +34,7 @@ class EvidenceSearchResult(BaseModel):
     vulnerability_id: str | None = None
     finding_id: str | None = None
     scan_id: str | None = None
+    project_id: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 

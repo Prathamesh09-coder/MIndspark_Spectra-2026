@@ -30,6 +30,22 @@ class JEVRouter:
         evidence_uncertainty_factor: float = 0.2,
     ) -> JEVResult:
         """Route finding to a tier, computing budget allocations."""
+        if attack_paths:
+            for ap in attack_paths:
+                if ap.project_id != finding.project_id or ap.finding_id != finding.finding_id:
+                    raise ValueError(
+                        f"Cross-project context violation in JEV routing: "
+                        f"finding is ({finding.project_id}, {finding.finding_id}) but "
+                        f"attack_path is ({ap.project_id}, {ap.finding_id})."
+                    )
+        if blast_radius:
+            if blast_radius.project_id != finding.project_id or blast_radius.finding_id != finding.finding_id:
+                raise ValueError(
+                    f"Cross-project context violation in JEV routing: "
+                    f"finding is ({finding.project_id}, {finding.finding_id}) but "
+                    f"blast_radius is ({blast_radius.project_id}, {blast_radius.finding_id})."
+                )
+
         score, components, reasons = self.scorer.calculate_jev(
             finding=finding,
             attack_paths=attack_paths,

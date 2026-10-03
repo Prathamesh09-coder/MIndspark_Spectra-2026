@@ -50,10 +50,26 @@ def build_analyst_user_prompt(
     choke_point: ChokePointBase | None,
     retrieved_evidence: list[EvidenceSearchResult],
 ) -> str:
-    """Build curated, evidence-grounded context payload for the LLM."""
+    """Build curated, evidence-grounded context payload for the LLM strictly isolated to finding's project."""
+    # Enforce strict project and scan isolation on all context components
+    safe_evidence = [
+        e for e in retrieved_evidence
+        if (getattr(e, "project_id", None) is None or getattr(e, "project_id", None) == finding.project_id)
+        and (getattr(e, "finding_id", None) is None or getattr(e, "finding_id", None) == finding.finding_id)
+        and (not getattr(finding, "scan_id", None) or getattr(e, "scan_id", None) is None or getattr(e, "scan_id", None) == finding.scan_id)
+    ]
+    safe_paths = [
+        ap for ap in attack_paths
+        if getattr(ap, "project_id", None) == finding.project_id
+    ]
+    safe_blast = blast_radius if (blast_radius and getattr(blast_radius, "project_id", None) == finding.project_id) else None
+    safe_choke = choke_point if (choke_point and (getattr(choke_point, "project_id", None) is None or getattr(choke_point, "project_id", None) == finding.project_id)) else None
+
     context: dict[str, Any] = {
         "finding": {
             "finding_id": finding.finding_id,
+            "project_id": finding.project_id,
+            "scan_id": finding.scan_id,
             "vulnerability_id": finding.vulnerability_id,
             "package_name": finding.package_name,
             "package_version": finding.package_version,
@@ -74,19 +90,19 @@ def build_analyst_user_prompt(
                 "reachability_status": ap.reachability_status.value,
                 "explanation": ap.explanation,
             }
-            for ap in attack_paths
+            for ap in safe_paths
         ],
         "blast_radius": {
-            "score": blast_radius.score if blast_radius else 0.0,
-            "affected_packages": blast_radius.affected_package_count if blast_radius else 0,
-            "affected_services": blast_radius.affected_service_count if blast_radius else 0,
-            "affected_endpoints": blast_radius.affected_endpoint_count if blast_radius else 0,
-        } if blast_radius else {},
+            "score": safe_blast.score if safe_blast else 0.0,
+            "affected_packages": safe_blast.affected_package_count if safe_blast else 0,
+            "affected_services": safe_blast.affected_service_count if safe_blast else 0,
+            "affected_endpoints": safe_blast.affected_endpoint_count if safe_blast else 0,
+        } if safe_blast else {},
         "choke_point": {
-            "is_choke_point": choke_point.is_choke_point if choke_point else False,
-            "dependent_count": choke_point.dependent_count if choke_point else 0,
-            "risk_context": choke_point.risk_context if choke_point else "",
-        } if choke_point else {},
+            "is_choke_point": safe_choke.is_choke_point if safe_choke else False,
+            "dependent_count": safe_choke.dependent_count if safe_choke else 0,
+            "risk_context": safe_choke.risk_context if safe_choke else "",
+        } if safe_choke else {},
         "retrieved_evidence": [
             {
                 "evidence_id": e.evidence_id,
@@ -95,7 +111,7 @@ def build_analyst_user_prompt(
                 "content": e.content,
                 "score": e.score,
             }
-            for e in retrieved_evidence
+            for e in safe_evidence
         ],
     }
 

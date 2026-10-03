@@ -1,9 +1,11 @@
-"""Phase 4 tests — Database ORM Models and Isolation.
+"""Phase 4 tests — Database ORM Models, Intelligence Persistence, and Architecture Boundaries.
 
 Tests verify:
-1. Tables create successfully on SQLite / PostgreSQL.
-2. Relationships between Project -> Scan -> FindingModel work.
-3. Project isolation is maintained on finding, evidence, and decision models.
+1. Canonical models (projects, scans, findings, dependencies, evidence, graph) are NOT owned
+   or persisted by Member 2 database.
+2. Member 2 intelligence models (attack_paths, blast_radius, choke_points, rag_queries,
+   jev_decisions, ai_analyses, ai_claims, validation_results) create successfully.
+3. Project isolation is maintained across Member 2 intelligence models.
 4. Timestamps (created_at, updated_at) are initialized.
 """
 
@@ -16,18 +18,23 @@ from sqlalchemy import select
 
 from app.db.session import Base
 from app.db.models import (
-    Project,
-    Scan,
-    FindingModel,
-    DependencyModel,
-    EvidenceModel,
+    AttackPathModel,
+    BlastRadiusModel,
+    ChokePointModel,
+    RAGQueryModel,
     JEVDecisionModel,
+    AIAnalysisModel,
+    AIClaimModel,
+    ValidationResultModel,
+    FindingReadModel,
+    DependencyReadModel,
+    EvidenceReadModel,
 )
 
 
 @pytest_asyncio.fixture
 async def in_memory_db() -> AsyncSession:
-    """Create an in-memory SQLite database for testing ORM models."""
+    """Create an in-memory SQLite database for testing Member 2 ORM models."""
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -40,76 +47,91 @@ async def in_memory_db() -> AsyncSession:
 
 
 class TestDatabaseModels:
+    def test_canonical_persistence_not_in_member2(self) -> None:
+        """Verify that Member 2 does NOT define or own canonical persistence tables."""
+        table_names = set(Base.metadata.tables.keys())
+
+        # Canonical tables belonging to Member 1 MUST NOT exist in Member 2 persistence:
+        canonical_tables = {
+            "projects",
+            "scans",
+            "findings",
+            "dependencies",
+            "dependency_edges",
+            "graph_nodes",
+            "graph_edges",
+            "evidence",
+        }
+        for table in canonical_tables:
+            assert table not in table_names, f"Canonical table '{table}' must not be persisted by Member 2"
+
+        # Member 2 owns ONLY its intelligence persistence tables:
+        expected_intelligence_tables = {
+            "attack_paths",
+            "blast_radius",
+            "choke_points",
+            "rag_queries",
+            "jev_decisions",
+            "ai_analyses",
+            "ai_claims",
+            "validation_results",
+        }
+        assert expected_intelligence_tables.issubset(table_names)
+
     @pytest.mark.asyncio
-    async def test_project_and_scan_creation(self, in_memory_db: AsyncSession) -> None:
-        project = Project(id="proj-alpha", name="Alpha Security Project")
-        in_memory_db.add(project)
+    async def test_intelligence_models_creation(self, in_memory_db: AsyncSession) -> None:
+        """Verify Member 2 intelligence models can be created and queried."""
+        decision = JEVDecisionModel(
+            decision_id="jev-001",
+            finding_id="F-123",
+            project_id="proj-alpha",
+            jev_score=85,
+            tier="CRITICAL",
+            reasoning_budget=0.8,
+            retrieval_depth=5,
+            context_window_target=4096,
+            requires_llm=True,
+            reasons=["High reachability confidence"],
+            component_scores={"reachability": 0.9, "centrality": 0.8},
+        )
+        in_memory_db.add(decision)
         await in_memory_db.commit()
 
-        scan = Scan(id="scan-1", project_id="proj-alpha", source_tool="owasp-dep-scan")
-        in_memory_db.add(scan)
-        await in_memory_db.commit()
-
-        res = await in_memory_db.execute(select(Project).where(Project.id == "proj-alpha"))
-        saved_proj = res.scalar_one()
-        assert saved_proj.name == "Alpha Security Project"
-        assert saved_proj.created_at is not None
+        res = await in_memory_db.execute(select(JEVDecisionModel).where(JEVDecisionModel.decision_id == "jev-001"))
+        saved = res.scalar_one()
+        assert saved.project_id == "proj-alpha"
+        assert saved.finding_id == "F-123"
+        assert saved.created_at is not None
 
     @pytest.mark.asyncio
-    async def test_finding_and_evidence_project_isolation(self, in_memory_db: AsyncSession) -> None:
-        # Create Project A and Project B
-        p_a = Project(id="proj-A", name="Project A")
-        p_b = Project(id="proj-B", name="Project B")
-        in_memory_db.add_all([p_a, p_b])
-        await in_memory_db.commit()
-
-        # Scans for both
-        s_a = Scan(id="scan-A", project_id="proj-A")
-        s_b = Scan(id="scan-B", project_id="proj-B")
-        in_memory_db.add_all([s_a, s_b])
-        await in_memory_db.commit()
-
-        # Findings
-        f_a = FindingModel(
-            finding_id="F-A",
-            scan_id="scan-A",
+    async def test_intelligence_project_isolation(self, in_memory_db: AsyncSession) -> None:
+        """Verify tenant / project isolation on Member 2 intelligence persistence."""
+        # Attack paths for project A and project B
+        ap_a = AttackPathModel(
+            path_id="ap-a",
+            finding_id="f-a",
             project_id="proj-A",
-            package_name="lib-a",
-            purl="pkg:pypi/lib-a@1.0",
-            vulnerability_id="CVE-2025-0001",
+            nodes=["pkg:pypi/a@1.0", "vuln:CVE-2025-001"],
+            confidence=0.9,
         )
-        f_b = FindingModel(
-            finding_id="F-B",
-            scan_id="scan-B",
+        ap_b = AttackPathModel(
+            path_id="ap-b",
+            finding_id="f-b",
             project_id="proj-B",
-            package_name="lib-b",
-            purl="pkg:pypi/lib-b@2.0",
-            vulnerability_id="CVE-2025-0002",
+            nodes=["pkg:pypi/b@1.0", "vuln:CVE-2025-002"],
+            confidence=0.5,
         )
-        in_memory_db.add_all([f_a, f_b])
-
-        # Evidence
-        e_a = EvidenceModel(
-            evidence_id="E-A",
-            project_id="proj-A",
-            source="OWASP",
-            source_type="OWASP",
-            content="Evidence for A",
-        )
-        e_b = EvidenceModel(
-            evidence_id="E-B",
-            project_id="proj-B",
-            source="OWASP",
-            source_type="OWASP",
-            content="Evidence for B",
-        )
-        in_memory_db.add_all([e_a, e_b])
+        in_memory_db.add_all([ap_a, ap_b])
         await in_memory_db.commit()
 
-        # Isolation query for Project A
-        res_a = await in_memory_db.execute(select(EvidenceModel).where(EvidenceModel.project_id == "proj-A"))
-        evidence_a = res_a.scalars().all()
-        assert len(evidence_a) == 1
-        assert evidence_a[0].evidence_id == "E-A"
-        # B must never leak into A
-        assert all(e.project_id == "proj-A" for e in evidence_a)
+        res_a = await in_memory_db.execute(select(AttackPathModel).where(AttackPathModel.project_id == "proj-A"))
+        records_a = res_a.scalars().all()
+        assert len(records_a) == 1
+        assert records_a[0].path_id == "ap-a"
+        assert all(r.project_id == "proj-A" for r in records_a)
+
+    def test_read_only_intelligence_views(self) -> None:
+        """Verify read-only views are typed schemas rather than database tables."""
+        assert hasattr(FindingReadModel, "model_validate")
+        assert hasattr(DependencyReadModel, "model_validate")
+        assert hasattr(EvidenceReadModel, "model_validate")

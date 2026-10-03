@@ -18,19 +18,19 @@ from app.api.service import get_platform_state
 from app.intelligence.attack_paths import AttackPathEngine
 from app.intelligence.blast_radius import BlastRadiusEngine
 from app.intelligence.choke_points import ChokePointEngine
+from app.intelligence.contextual_risk import ContextualRiskEngine
 
 router = APIRouter(prefix="/findings", tags=["findings"])
 
 
 def _find_finding(state: Any, project_id: str, finding_id: str):
-    proj_findings = state.findings.get(project_id, {})
-    finding = proj_findings.get(finding_id)
+    """Strictly query finding within project scope. NEVER search across other projects."""
+    finding = state.find_finding(project_id, finding_id)
     if not finding:
-        # Search all projects as fallback if project_id was default
-        for p_id, p_dict in state.findings.items():
-            if finding_id in p_dict:
-                return p_dict[finding_id], p_id
-        raise HTTPException(status_code=404, detail=f"Finding {finding_id} not found.")
+        raise HTTPException(
+            status_code=404,
+            detail=f"Finding '{finding_id}' not found in project '{project_id}'."
+        )
     return finding, project_id
 
 
@@ -114,5 +114,39 @@ async def get_finding_evidence(
     """Fetch all evidence items supporting this finding."""
     state = get_platform_state()
     finding, proj_id = _find_finding(state, project_id, finding_id)
-    evidence_items = state.evidence_store.list_by_finding_in_memory(proj_id, finding_id)
+    evidence_items = state.evidence_store.list_by_finding_in_memory(
+        proj_id, finding_id, scan_id=finding.scan_id
+    )
     return [e.model_dump() for e in evidence_items]
+
+
+@router.get("/{finding_id}/risk")
+async def get_finding_contextual_risk(
+    finding_id: str,
+    project_id: str = Query("default"),
+) -> dict[str, Any]:
+    """Calculate deterministic contextual risk prioritization for the finding."""
+    state = get_platform_state()
+    finding, proj_id = _find_finding(state, project_id, finding_id)
+    graph = state.get_or_create_graph(proj_id)
+
+    ap_engine = AttackPathEngine(graph)
+    br_engine = BlastRadiusEngine(graph)
+    cp_engine = ChokePointEngine(graph)
+
+    paths = ap_engine.generate_attack_paths_for_finding(finding)
+    br = br_engine.calculate_blast_radius(finding, attack_paths_count=len(paths))
+    all_findings = list(state.findings.get(proj_id, {}).values())
+    choke_points = cp_engine.identify_project_choke_points(proj_id, all_findings)
+    target_choke = next((cp for cp in choke_points if cp.purl == finding.purl), None)
+
+    risk_engine = ContextualRiskEngine()
+    result = risk_engine.evaluate_risk(
+        finding=finding,
+        attack_paths=paths,
+        blast_radius=br,
+        choke_point=target_choke,
+        project_id=proj_id,
+        scan_id=finding.scan_id,
+    )
+    return result.model_dump()

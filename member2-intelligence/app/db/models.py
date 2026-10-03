@@ -1,26 +1,28 @@
-"""SQLAlchemy ORM Models for ChainGuard.
+"""SQLAlchemy ORM Models for ChainGuard Member 2 Security Intelligence.
 
-Defines tables for:
-- projects
-- scans
-- findings
-- dependencies
-- dependency_edges
-- graph_nodes
-- graph_edges
+ARCHITECTURAL PRINCIPLE:
+Member 1 is authoritative for:
+- Canonical Projects
+- Canonical Scans & Scan Lifecycle
+- Canonical Findings & Vulnerabilities
+- Canonical Package Dependencies & Edges
+- Canonical Evidence & Evidence Identity
+- Canonical Security Evidence Graph
+
+Member 2 owns ONLY its derived intelligence artifacts and analysis models:
 - attack_paths
 - blast_radius
 - choke_points
-- evidence
 - rag_queries
 - jev_decisions
 - ai_analyses
 - ai_claims
 - validation_results
 
-Includes indexes for:
-project_id, scan_id, finding_id, purl, vulnerability_id, package_name, package_version.
-Enforces project isolation.
+Canonical models (Project, Scan, FindingModel, DependencyModel, DependencyEdgeModel,
+GraphNodeModel, GraphEdgeModel, EvidenceModel) are strictly deactivated/removed from
+Member 2 persistence. Member 2 accesses Member 1 data exclusively via read-only intelligence
+views (FindingReadModel, DependencyReadModel, EvidenceReadModel).
 """
 
 from __future__ import annotations
@@ -42,149 +44,28 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
 
+# ── Read-Only Intelligence Views (Derived from Member 1 Data) ─────────────
+from app.schemas.finding import FindingBase as FindingReadModel
+from app.schemas.dependency import DependencyBase as DependencyReadModel
+from app.schemas.evidence import EvidenceBase as EvidenceReadModel
+
+
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
 
 def utcnow_str() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-# ── Projects & Scans ──────────────────────────────────────────────────────
-
-class Project(Base):
-    __tablename__ = "projects"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    name: Mapped[str] = mapped_column(String(255), nullable=False)
-    description: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
-
-    scans: Mapped[list[Scan]] = relationship("Scan", back_populates="project", cascade="all, delete-orphan")
-
-
-class Scan(Base):
-    __tablename__ = "scans"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    project_id: Mapped[str] = mapped_column(String(64), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
-    source_tool: Mapped[str] = mapped_column(String(64), default="owasp-dep-scan")
-    status: Mapped[str] = mapped_column(String(32), default="COMPLETED")
-    scan_metadata: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
-
-    project: Mapped[Project] = relationship("Project", back_populates="scans")
-    findings: Mapped[list[FindingModel]] = relationship("FindingModel", back_populates="scan", cascade="all, delete-orphan")
-
-
-# ── Findings & Dependencies ───────────────────────────────────────────────
-
-class FindingModel(Base):
-    __tablename__ = "findings"
-
-    finding_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    scan_id: Mapped[str] = mapped_column(String(64), ForeignKey("scans.id", ondelete="CASCADE"), nullable=False, index=True)
-    project_id: Mapped[str] = mapped_column(String(64), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
-    package_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
-    package_version: Mapped[str] = mapped_column(String(64), default="", index=True)
-    ecosystem: Mapped[str] = mapped_column(String(64), default="generic")
-    purl: Mapped[str] = mapped_column(String(512), nullable=False, index=True)
-    vulnerability_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    severity: Mapped[str] = mapped_column(String(32), default="UNKNOWN")
-    cvss: Mapped[float | None] = mapped_column(Float, nullable=True)
-    cvss_vector: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    source: Mapped[str] = mapped_column(String(64), default="")
-    description: Mapped[str] = mapped_column(Text, default="")
-    recommendation: Mapped[str] = mapped_column(Text, default="")
-    affected_versions: Mapped[list[str]] = mapped_column(JSON, default=list)
-    fixed_versions: Mapped[list[str]] = mapped_column(JSON, default=list)
-    reachability_status: Mapped[str] = mapped_column(String(32), default="UNKNOWN")
-    reachability_confidence: Mapped[float] = mapped_column(Float, default=0.0)
-    license: Mapped[str] = mapped_column(String(255), default="")
-    evidence_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
-    dependency_paths: Mapped[list[list[str]]] = mapped_column(JSON, default=list)
-    raw_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
-
-    scan: Mapped[Scan] = relationship("Scan", back_populates="findings")
-
-    __table_args__ = (
-        Index("ix_findings_proj_vuln", "project_id", "vulnerability_id"),
-        Index("ix_findings_proj_purl", "project_id", "purl"),
-    )
-
-
-class DependencyModel(Base):
-    __tablename__ = "dependencies"
-
-    dependency_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    project_id: Mapped[str] = mapped_column(String(64), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
-    name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
-    version: Mapped[str] = mapped_column(String(64), default="", index=True)
-    purl: Mapped[str] = mapped_column(String(512), nullable=False, index=True)
-    ecosystem: Mapped[str] = mapped_column(String(64), default="generic")
-    scope: Mapped[str] = mapped_column(String(64), default="required")
-    direct: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    license_info: Mapped[str] = mapped_column(String(255), default="")
-    depends_on: Mapped[list[str]] = mapped_column(JSON, default=list)
-    raw_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
-
-    __table_args__ = (
-        Index("ix_dependencies_proj_purl", "project_id", "purl"),
-    )
-
-
-class DependencyEdgeModel(Base):
-    __tablename__ = "dependency_edges"
-
-    edge_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    project_id: Mapped[str] = mapped_column(String(64), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
-    parent_purl: Mapped[str] = mapped_column(String(512), nullable=False, index=True)
-    child_purl: Mapped[str] = mapped_column(String(512), nullable=False, index=True)
-    scope: Mapped[str] = mapped_column(String(64), default="required")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
-
-
-# ── Graph Storage (PostgreSQL persistence) ────────────────────────────────
-
-class GraphNodeModel(Base):
-    __tablename__ = "graph_nodes"
-
-    node_id: Mapped[str] = mapped_column(String(512), primary_key=True)
-    project_id: Mapped[str] = mapped_column(String(64), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
-    node_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    label: Mapped[str] = mapped_column(String(512), nullable=False)
-    properties: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
-
-
-class GraphEdgeModel(Base):
-    __tablename__ = "graph_edges"
-
-    edge_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    project_id: Mapped[str] = mapped_column(String(64), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
-    source_id: Mapped[str] = mapped_column(String(512), nullable=False, index=True)
-    target_id: Mapped[str] = mapped_column(String(512), nullable=False, index=True)
-    edge_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    properties: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
-
-
-# ── Intelligence Artifacts ────────────────────────────────────────────────
+# ── Intelligence Artifacts (Member 2 Owned Persistence) ───────────────────
 
 class AttackPathModel(Base):
     __tablename__ = "attack_paths"
 
     path_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    finding_id: Mapped[str] = mapped_column(String(64), ForeignKey("findings.finding_id", ondelete="CASCADE"), nullable=False, index=True)
-    project_id: Mapped[str] = mapped_column(String(64), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    finding_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    project_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     nodes: Mapped[list[str]] = mapped_column(JSON, default=list)
     edges: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     evidence_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
@@ -199,8 +80,8 @@ class BlastRadiusModel(Base):
     __tablename__ = "blast_radius"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    finding_id: Mapped[str] = mapped_column(String(64), ForeignKey("findings.finding_id", ondelete="CASCADE"), nullable=False, index=True)
-    project_id: Mapped[str] = mapped_column(String(64), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    finding_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    project_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     affected_package_count: Mapped[int] = mapped_column(Integer, default=0)
     affected_module_count: Mapped[int] = mapped_column(Integer, default=0)
     affected_service_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -218,7 +99,7 @@ class ChokePointModel(Base):
     __tablename__ = "choke_points"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    project_id: Mapped[str] = mapped_column(String(64), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    project_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     package: Mapped[str] = mapped_column(String(255), nullable=False)
     purl: Mapped[str] = mapped_column(String(512), nullable=False, index=True)
     dependent_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -233,52 +114,13 @@ class ChokePointModel(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
-# ── Evidence Store (Vectorless RAG) ───────────────────────────────────────
-
-class EvidenceModel(Base):
-    __tablename__ = "evidence"
-
-    # Required Canonical Evidence Schema
-    evidence_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    scan_id: Mapped[str] = mapped_column(Text, nullable=False, default="default", index=True)
-    project_id: Mapped[str] = mapped_column(Text, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
-    package_id: Mapped[str | None] = mapped_column(Text, nullable=True, index=True)
-    vulnerability_id: Mapped[str | None] = mapped_column(Text, nullable=True, index=True)
-    timestamp: Mapped[str] = mapped_column(Text, nullable=False, default=utcnow_str)
-    source: Mapped[str | None] = mapped_column(Text, nullable=True)
-    tool_name: Mapped[str | None] = mapped_column(Text, nullable=True, default="owasp-dep-scan")
-    tool_version: Mapped[str | None] = mapped_column(Text, nullable=True, default="5.0.0")
-    analysis_status: Mapped[str | None] = mapped_column(Text, nullable=True, default="NEW")
-    raw_result: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSON, default=dict)
-    normalized_result: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    graph_references: Mapped[list[str]] = mapped_column(JSON, default=list)
-
-    # Provenance and backward-compatibility fields
-    finding_id: Mapped[str | None] = mapped_column(Text, nullable=True, index=True)
-    source_type: Mapped[str | None] = mapped_column(Text, nullable=True, default="OWASP")
-    source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
-    source_document: Mapped[str | None] = mapped_column(Text, nullable=True)
-    package: Mapped[str | None] = mapped_column(Text, nullable=True, default="", index=True)
-    version: Mapped[str | None] = mapped_column(Text, nullable=True, default="", index=True)
-    purl: Mapped[str | None] = mapped_column(Text, nullable=True, default="", index=True)
-    content: Mapped[str | None] = mapped_column(Text, nullable=True, default="")
-    confidence: Mapped[str | None] = mapped_column(Text, nullable=True, default="UNKNOWN")
-    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
-
-    __table_args__ = (
-        Index("ix_evidence_proj_finding", "project_id", "finding_id"),
-    )
-
-
-# ── RAG, JEV, AI & Validation ─────────────────────────────────────────────
+# ── RAG, JEV, AI & Validation Persistence ─────────────────────────────────
 
 class RAGQueryModel(Base):
     __tablename__ = "rag_queries"
 
     query_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    project_id: Mapped[str] = mapped_column(String(64), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    project_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     finding_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     query_text: Mapped[str] = mapped_column(Text, nullable=False)
     retrieved_evidence_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
@@ -291,8 +133,8 @@ class JEVDecisionModel(Base):
     __tablename__ = "jev_decisions"
 
     decision_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    finding_id: Mapped[str] = mapped_column(String(64), ForeignKey("findings.finding_id", ondelete="CASCADE"), nullable=False, index=True)
-    project_id: Mapped[str] = mapped_column(String(64), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    finding_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    project_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     jev_score: Mapped[int] = mapped_column(Integer, nullable=False)
     tier: Mapped[str] = mapped_column(String(32), nullable=False)
     reasoning_budget: Mapped[float] = mapped_column(Float, default=0.5)
@@ -309,8 +151,8 @@ class AIAnalysisModel(Base):
     __tablename__ = "ai_analyses"
 
     analysis_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    finding_id: Mapped[str] = mapped_column(String(64), ForeignKey("findings.finding_id", ondelete="CASCADE"), nullable=False, index=True)
-    project_id: Mapped[str] = mapped_column(String(64), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    finding_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    project_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     model_name: Mapped[str] = mapped_column(String(128), default="")
     prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
     completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
@@ -320,6 +162,8 @@ class AIAnalysisModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
+    claims: Mapped[list[AIClaimModel]] = relationship("AIClaimModel", back_populates="analysis", cascade="all, delete-orphan")
+
 
 class AIClaimModel(Base):
     __tablename__ = "ai_claims"
@@ -327,7 +171,7 @@ class AIClaimModel(Base):
     claim_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     analysis_id: Mapped[str] = mapped_column(String(64), ForeignKey("ai_analyses.analysis_id", ondelete="CASCADE"), nullable=False, index=True)
     finding_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    project_id: Mapped[str] = mapped_column(String(64), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    project_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     claim_type: Mapped[str] = mapped_column(String(64), nullable=False)
     statement: Mapped[str] = mapped_column(Text, nullable=False)
     cited_evidence_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
@@ -336,13 +180,15 @@ class AIClaimModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
+    analysis: Mapped[AIAnalysisModel] = relationship("AIAnalysisModel", back_populates="claims")
+
 
 class ValidationResultModel(Base):
     __tablename__ = "validation_results"
 
     validation_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    finding_id: Mapped[str] = mapped_column(String(64), ForeignKey("findings.finding_id", ondelete="CASCADE"), nullable=False, index=True)
-    project_id: Mapped[str] = mapped_column(String(64), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    finding_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    project_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     overall_status: Mapped[str] = mapped_column(String(32), default="PASS")
     checks: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     rejected_claims: Mapped[list[str]] = mapped_column(JSON, default=list)
@@ -350,3 +196,44 @@ class ValidationResultModel(Base):
     evidence_coverage: Mapped[float] = mapped_column(Float, default=1.0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ContextualRiskModel(Base):
+    """Derived contextual risk prioritization for a finding.
+
+    Persists Member 2 intelligence results without creating duplicate canonical storage.
+    """
+    __tablename__ = "contextual_risks"
+
+    risk_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    project_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    scan_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    finding_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    risk_score: Mapped[float] = mapped_column(Float, nullable=False)
+    risk_tier: Mapped[str] = mapped_column(String(32), nullable=False)
+    contributing_signals: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    evidence_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    unknown_inputs: Mapped[list[str]] = mapped_column(JSON, default=list)
+    unavailable_inputs: Mapped[list[str]] = mapped_column(JSON, default=list)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    static_analysis_only: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+__all__ = [
+    # Active Member 2 Intelligence Persistence Models:
+    "AttackPathModel",
+    "BlastRadiusModel",
+    "ChokePointModel",
+    "RAGQueryModel",
+    "JEVDecisionModel",
+    "AIAnalysisModel",
+    "AIClaimModel",
+    "ValidationResultModel",
+    "ContextualRiskModel",
+    # Read-Only Intelligence Views:
+    "FindingReadModel",
+    "DependencyReadModel",
+    "EvidenceReadModel",
+]

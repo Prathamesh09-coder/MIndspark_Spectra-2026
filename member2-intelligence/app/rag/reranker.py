@@ -109,6 +109,7 @@ class DeterministicReranker:
                     vulnerability_id=ev.vulnerability_id or None,
                     finding_id=ev.finding_id or None,
                     scan_id=ev.scan_id or None,
+                    project_id=ev.project_id or None,
                     metadata=ev.metadata,
                 )
             )

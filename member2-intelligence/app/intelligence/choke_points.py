@@ -24,7 +24,7 @@ logger = get_logger("intelligence.choke_points")
 class ChokePointEngine:
     """Identifies dependencies that occupy structural bottleneck positions."""
 
-    def __init__(self, graph: nx.DiGraph):
+    def __init__(self, graph: Any):
         self.graph = graph
         self.traversal = GraphTraversal(graph)
         self.algorithms = GraphAlgorithms(graph)
@@ -46,8 +46,8 @@ class ChokePointEngine:
 
         results: list[ChokePointBase] = []
 
-        for node_id, data in self.graph.nodes(data=True):
-            if data.get("node_type") != NodeType.PACKAGE.value:
+        for node_id, data in (self.graph.nodes(data=True) if callable(getattr(self.graph, "nodes", None)) else self.graph.nodes.items()):
+            if data.get("node_type") not in (NodeType.PACKAGE.value, "PACKAGE"):
                 continue
 
             purl = node_id
@@ -59,14 +59,14 @@ class ChokePointEngine:
             # Dependents count (other packages that depend on this package)
             dependent_pkgs = [
                 a for a in ancestors
-                if self.graph.nodes.get(a, {}).get("node_type") == NodeType.PACKAGE.value
+                if self.graph.nodes.get(a, {}).get("node_type") in (NodeType.PACKAGE.value, "PACKAGE")
             ]
             dependent_count = len(dependent_pkgs)
 
             # Services that touch this package
             services = [
                 a for a in ancestors
-                if self.graph.nodes.get(a, {}).get("node_type") == NodeType.SERVICE.value
+                if self.graph.nodes.get(a, {}).get("node_type") in (NodeType.SERVICE.value, "SERVICE")
             ]
             service_count = len(services)
 
