@@ -26,6 +26,8 @@ from pathlib import Path
 
 # Add project root to sys.path
 root_dir = Path(__file__).parent.parent
+workspace_dir = root_dir.parent
+sys.path.insert(0, str(workspace_dir))
 sys.path.insert(0, str(root_dir))
 
 from app.api.service import get_platform_state
@@ -38,27 +40,25 @@ async def main():
     print(" 🛡️  CHAINGUARD — END-TO-END SECURITY INTELLIGENCE PLATFORM DEMO")
     print("=" * 80)
 
-    # Step 1-3: Load OWASP JSON report artifact
-    fixture_path = root_dir / "tests" / "fixtures" / "owasp_simple_report.json"
-    with open(fixture_path) as f:
-        owasp_data = json.load(f)
+    # Step 1-3: Run Member 1 scan pipeline
+    project_id = "demo-project-1"
+    project_path = str(workspace_dir.parent / "sample-1")
 
-    project_id = "demo-corp-checkout"
-    scan_id = "scan-demo-2025"
-
-    print("\n[STEP 1-3] Ingesting OWASP dep-scan report artifact...")
+    print("\n[STEP 1-3] Loading latest scan from database for project...")
     state = get_platform_state()
-    ingest_res = state.ingest_owasp_report(
-        project_id=project_id,
-        scan_id=scan_id,
-        report_data=owasp_data,
-    )
-    print(f"  ✓ Ingested {ingest_res['findings_ingested']} finding(s) and {ingest_res['dependencies_ingested']} dependency(ies)")
+    scan_id = state.load_latest_scan(project_id)
+    
+    proj_findings = list(state.findings[project_id].values())
+    graph = state.graph_adapters[project_id]
+    
+    print(f"  ✓ Ingested {len(proj_findings)} finding(s) and constructed graph")
 
     # Step 4-6: Graph and Finding
-    proj_findings = list(state.findings[project_id].values())
+    if not proj_findings:
+        print("❌ No findings were generated during the scan. Please check your sample-1 project.")
+        return
+        
     finding = proj_findings[0]
-    graph = state.graphs[project_id]
 
     print("\n[STEP 4-6] Dependency Graph Constructed:")
     print(f"  ✓ Total Graph Nodes: {len(graph.nodes)}")

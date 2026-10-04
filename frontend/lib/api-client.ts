@@ -40,10 +40,10 @@ interface RequestOptions extends RequestInit {
 }
 
 // Configurable base URLs with sensible local defaults
-const M1_BASE_URL = process.env.NEXT_PUBLIC_M1_API_URL || "http://localhost:8000";
-const M2_BASE_URL = process.env.NEXT_PUBLIC_M2_API_URL || "http://localhost:8000";
-const M3_BASE_URL = process.env.NEXT_PUBLIC_M3_API_URL || "http://localhost:8001";
-const M4_BASE_URL = process.env.NEXT_PUBLIC_M4_API_URL || "http://localhost:8002";
+const M1_BASE_URL = (process.env.NEXT_PUBLIC_M1_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+const M2_BASE_URL = (process.env.NEXT_PUBLIC_M2_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+const M3_BASE_URL = (process.env.NEXT_PUBLIC_M3_API_URL || "http://localhost:8001").replace(/\/+$/, "");
+const M4_BASE_URL = (process.env.NEXT_PUBLIC_M4_API_URL || "http://localhost:8002").replace(/\/+$/, "");
 
 async function fetchWithTimeout(
   url: string,
@@ -142,6 +142,33 @@ export const apiClient = {
     async getChokePoints(projectId: string): Promise<Record<string, unknown>[]> {
       const res = await fetchWithTimeout(`${M2_BASE_URL}/api/v1/projects/${encodeURIComponent(projectId)}/choke-points`);
       return handleResponse<Record<string, unknown>[]>(res);
+    },
+    async create(payload: { name: string; source_path?: string }): Promise<ProjectResponse> {
+      const res = await fetchWithTimeout(`${M2_BASE_URL}/api/v1/projects`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      return handleResponse<ProjectResponse>(res);
+    },
+    async upload(name: string, files: File[]): Promise<ProjectResponse> {
+      const formData = new FormData();
+      formData.append("name", name);
+      for (const file of files) {
+        const filename = (file as any).webkitRelativePath || file.name;
+        formData.append("files", file, filename);
+      }
+      const res = await fetch(`${M2_BASE_URL}/api/v1/projects/upload`, {
+        method: "POST",
+        body: formData,
+      });
+      return handleResponse<ProjectResponse>(res);
+    },
+    async downloadAuditPdf(projectId: string): Promise<Blob> {
+      const res = await fetchWithTimeout(`${M2_BASE_URL}/api/v1/projects/${encodeURIComponent(projectId)}/report/pdf`);
+      if (!res.ok) {
+        throw new Error(`Failed to generate audit report PDF: ${res.statusText}`);
+      }
+      return res.blob();
     },
   },
 

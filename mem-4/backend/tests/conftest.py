@@ -7,6 +7,23 @@ from app.main import app
 class MemoryVerificationRepository:
     def __init__(self):
         self.records = {}
+        self.scans = {}
+
+    def save_scan(self, scan):
+        self.scans[scan.scan_id] = scan
+
+    def get_scan(self, scan_id):
+        return self.scans.get(scan_id)
+
+    def list_scans(self, project_id=None):
+        scans = list(self.scans.values())
+        if project_id is not None:
+            scans = [scan for scan in scans if scan.project_id == project_id]
+        return sorted(scans, key=lambda scan: (scan.timestamp, scan.scan_id), reverse=True)
+
+    def get_latest_scan(self, project_id=None):
+        scans = self.list_scans(project_id)
+        return scans[0] if scans else None
 
     def save(self, verification, diff, regressions, receipt, before_state=None, after_state=None):
         self.records[verification.verification_id] = {

@@ -218,11 +218,29 @@ class TestIntegratedRuntimeFlow:
             findings_intel = result["findings_intelligence"]
             assert len(findings_intel) == summary["total_findings"]
 
+            # Derive canonical packages and finding expectations directly from Member 1 findings
+            canonical_purls = {f["purl"] for f in result["findings"] if f.get("purl")}
+            canonical_vulns = {f["vulnerability_id"] for f in result["findings"] if f.get("vulnerability_id")}
+            canonical_pkgs = {f["package_name"].lower() for f in result["findings"] if f.get("package_name")}
+
+            # Verify finding models preserve project_id and scan_id
+            for f in result["findings"]:
+                assert f["project_id"] == project_id
+                assert f["scan_id"] == scan_id
+
             for finding_id, intel in findings_intel.items():
-                # Verify Finding Metadata
-                assert intel["finding"]["package"] == "jinja2"
-                assert intel["finding"]["vulnerability_id"] == "CVE-2020-28493"
-                assert intel["finding"]["purl"] == "pkg:pypi/jinja2@2.10.0"
+                finding = intel["finding"]
+                # Verify Finding Metadata preserves canonical identity
+                assert finding["package"].lower() in canonical_pkgs
+                assert finding["purl"] in canonical_purls
+                assert finding["vulnerability_id"] in canonical_vulns
+
+                # Validate canonical deterministic finding identity contract: sha256(f"{project_id}:{purl}:{vuln_id}")[:16]
+                import hashlib
+                expected_finding_id = hashlib.sha256(
+                    f"{project_id}:{finding['purl']}:{finding['vulnerability_id']}".encode("utf-8")
+                ).hexdigest()[:16]
+                assert finding_id == expected_finding_id
 
                 # Verify Reachability Context
                 assert "reachability" in intel
@@ -355,9 +373,32 @@ class TestIntegratedRuntimeFlow:
             # Evidence IDs must be strictly disjoint between tenants
             assert ids_a.isdisjoint(ids_b)
 
-            # Intelligence for tenant A must not contain tenant B findings
+            # Finding IDs must be strictly disjoint between tenants
+            intel_ids_a = set(res_a["findings_intelligence"].keys())
+            intel_ids_b = set(res_b["findings_intelligence"].keys())
+            assert intel_ids_a.isdisjoint(intel_ids_b)
+
+            # Derive canonical finding purls for tenant A and tenant B
+            purls_a = {f["purl"] for f in res_a["findings"]}
+            purls_b = {f["purl"] for f in res_b["findings"]}
+
+            # Validate tenant A findings strictly bound to tenant A
+            for f in res_a["findings"]:
+                assert f["project_id"] == "proj-tenant-a"
+                assert f["scan_id"] == scan_a
+
             for fid, intel in res_a["findings_intelligence"].items():
-                assert intel["finding"]["purl"] == "pkg:pypi/jinja2@2.10.0"
+                finding = intel["finding"]
+                assert finding["purl"] in purls_a
+
+            # Validate tenant B findings strictly bound to tenant B
+            for f in res_b["findings"]:
+                assert f["project_id"] == "proj-tenant-b"
+                assert f["scan_id"] == scan_b
+
+            for fid, intel in res_b["findings_intelligence"].items():
+                finding = intel["finding"]
+                assert finding["purl"] in purls_b
 
         finally:
             pipeline.cleanup()

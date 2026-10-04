@@ -1,43 +1,41 @@
-"""Temporary workspace and command execution abstraction.
-
-The local backend is intentionally replaceable by an isolated runner later.
-It provides lifecycle and result contracts, not an OS-level security boundary.
-"""
+"""Temporary workspaces with command execution delegated to an isolated runner."""
 
 from __future__ import annotations
 
-import math
 import os
 import shutil
 import stat
-import subprocess
 import tempfile
 import threading
-import time
 from pathlib import Path
-from typing import Sequence
+from typing import TYPE_CHECKING, Mapping, Sequence
 
 from app.schemas.verification import ExecutionResult
 
+if TYPE_CHECKING:
+    from app.services.isolated_runner import IsolatedRunner
+
 
 class SandboxService:
-    """Manage private temporary workspaces for the local execution adapter.
+    """Manage temporary workspaces and delegate commands without host fallback."""
 
-    This adapter is not an OS isolation boundary. The isolated runner remains
-    unavailable until a runtime capable of enforcing container controls exists.
-    """
+    _workspaces: set[Path] = set()
+    _lock = threading.Lock()
 
-    def __init__(self) -> None:
-        self._workspaces: set[Path] = set()
-        self._lock = threading.Lock()
+    def __init__(self, runner: IsolatedRunner | None = None) -> None:
+        if runner is None:
+            from app.services.isolated_runner import DockerIsolatedRunner
+
+            runner = DockerIsolatedRunner(sandbox=self)
+        self.runner = runner
 
     def create_workspace(self) -> Path:
         workspace = Path(tempfile.mkdtemp(prefix="chainguard-sandbox-")).resolve()
         try:
             if os.name == "posix":
                 workspace.chmod(stat.S_IRWXU)
-            with self._lock:
-                self._workspaces.add(workspace)
+            with type(self)._lock:
+                type(self)._workspaces.add(workspace)
             return workspace
         except Exception:
             shutil.rmtree(workspace, ignore_errors=True)
@@ -48,62 +46,31 @@ class SandboxService:
         workspace: Path,
         command: str | Sequence[str],
         timeout_seconds: float,
+        env: Mapping[str, str] | None = None,
     ) -> ExecutionResult:
-        """Execute a command and return captured output and timing details."""
-        if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
-            raise ValueError("timeout_seconds must be finite and positive")
-        try:
-            managed_workspace = workspace.resolve(strict=True)
-        except (OSError, RuntimeError) as exc:
-            raise ValueError("workspace must be an active sandbox workspace") from exc
-        with self._lock:
-            is_managed = managed_workspace in self._workspaces
-        if not is_managed or not managed_workspace.is_dir():
-            raise ValueError("workspace must be an active sandbox workspace")
+        """Execute only through the configured isolated runner."""
+        from app.services.isolated_runner import RunnerConfig
 
-        started = time.monotonic()
-        command_text = command if isinstance(command, str) else subprocess.list2cmdline(command)
-        try:
-            completed = subprocess.run(
-                command,
-                cwd=managed_workspace,
-                shell=isinstance(command, str),
-                capture_output=True,
-                text=True,
-                timeout=timeout_seconds,
-                check=False,
-            )
-            return ExecutionResult(
-                status="PASS" if completed.returncode == 0 else "FAIL",
-                command=command_text,
-                exit_code=completed.returncode,
-                duration_ms=round((time.monotonic() - started) * 1000),
-                stdout=completed.stdout,
-                stderr=completed.stderr,
-            )
-        except subprocess.TimeoutExpired as exc:
-            stdout = _decode_output(exc.stdout)
-            stderr = _decode_output(exc.stderr)
-            return ExecutionResult(
-                status="FAIL",
-                command=command_text,
-                exit_code=None,
-                duration_ms=round((time.monotonic() - started) * 1000),
-                stdout=stdout,
-                stderr=stderr,
-                timed_out=True,
-            )
+        return self.runner.execute(
+            workspace,
+            command,
+            RunnerConfig(cpu_limit=1, memory_limit_mb=512, timeout_seconds=timeout_seconds),
+            env=env,
+        )
 
     def cleanup(self, workspace: Path) -> None:
         managed_workspace = workspace.resolve()
-        with self._lock:
-            if managed_workspace not in self._workspaces:
+        with type(self)._lock:
+            if managed_workspace not in type(self)._workspaces:
                 raise ValueError("workspace is not managed by this sandbox")
-            self._workspaces.remove(managed_workspace)
+            type(self)._workspaces.remove(managed_workspace)
         shutil.rmtree(managed_workspace)
 
-
-def _decode_output(output: str | bytes | None) -> str:
-    if output is None:
-        return ""
-    return output.decode(errors="replace") if isinstance(output, bytes) else output
+    @classmethod
+    def is_managed_workspace(cls, workspace: Path) -> bool:
+        try:
+            resolved = workspace.resolve(strict=True)
+        except (OSError, RuntimeError):
+            return False
+        with cls._lock:
+            return resolved in cls._workspaces

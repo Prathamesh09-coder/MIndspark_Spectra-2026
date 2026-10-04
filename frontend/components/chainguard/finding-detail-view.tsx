@@ -210,53 +210,111 @@ export function FindingDetailView({
       </div>
 
       {/* 4. ATTACK PATH */}
-      <Card className="border-border/70">
-        <CardHeader className="pb-2">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <GitPullRequest className="h-4 w-4 text-primary" />
-              Attack Path Analysis
-            </CardTitle>
-            <span className="text-[11px] text-muted-foreground font-mono">
-              Member 2 Graph Analysis
-            </span>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {finding.attackPath && finding.attackPath.steps.length > 0 ? (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2">
-                {finding.attackPath.steps.map((step, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
-                    <span className="bg-muted px-2.5 py-1.5 rounded text-xs font-mono border border-border/60">
-                      {step}
-                    </span>
-                    {idx < finding.attackPath!.steps.length - 1 && (
-                      <ArrowRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                    )}
-                  </div>
-                ))}
-              </div>
-              <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
-                <span>
-                  Entry Point: <span className="font-mono text-foreground">{finding.attackPath.entryPoint}</span> → Vulnerable Package: <span className="font-mono text-foreground">{finding.attackPath.vulnerablePackage}</span>
-                </span>
-                {finding.evidenceId && (
-                  <span className="text-[11px] text-primary flex items-center gap-1 font-mono">
-                    <FileCheck className="h-3 w-3" />
-                    Backed by {finding.evidenceId}
-                  </span>
-                )}
-              </div>
+      <Card className="border-border/70 overflow-hidden shadow-sm">
+        <CardHeader className="pb-3 border-b bg-muted/20">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <GitPullRequest className="h-4 w-4 text-primary" />
+                Potential Attack Path & Dependency Reachability
+              </CardTitle>
+              <CardDescription className="text-xs mt-0.5">
+                Visualizes how a weakness deep in the dependency tree could reach and affect the application perimeter.
+              </CardDescription>
             </div>
-          ) : (
-            <div className="text-xs text-muted-foreground py-2 flex items-center gap-2">
-              <span className="italic">Attack path could not be determined.</span>
-              <span className="text-[11px] text-muted-foreground/75">
-                (Absence of an identified attack path does not constitute proof of safety.)
+            <div className="flex items-center gap-2">
+              <Badge variant="outline" className="font-mono text-[10px] bg-background">
+                {finding.reachability === "UNKNOWN"
+                  ? "Reachability: UNKNOWN"
+                  : `Reachability: ${finding.reachability}`}
+              </Badge>
+              <span className="text-[11px] text-muted-foreground font-mono">
+                Member 2 Graph Analysis
               </span>
             </div>
-          )}
+          </div>
+        </CardHeader>
+        <CardContent className="pt-4 space-y-4">
+          {(() => {
+            const steps = (finding.attackPath && finding.attackPath.steps && finding.attackPath.steps.length > 0)
+              ? finding.attackPath.steps
+              : [finding.projectName || finding.projectId || "application", `${finding.package}@${finding.version}`, finding.vulnerabilityId];
+
+            return (
+              <div className="space-y-4">
+                {/* Visual Traversal Steps */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 items-stretch">
+                  {steps.map((step, idx) => {
+                    const isFirst = idx === 0;
+                    const isLast = idx === steps.length - 1;
+                    const layerLabel = isFirst
+                      ? "Entry Point (App Root)"
+                      : isLast
+                      ? "Vulnerable Target (Weakness)"
+                      : `Transitive Layer ${idx}`;
+
+                    return (
+                      <div
+                        key={idx}
+                        className={`relative rounded-lg border p-3 flex flex-col justify-between transition-colors ${
+                          isLast
+                            ? "border-destructive/40 bg-destructive/5 dark:bg-destructive/10"
+                            : isFirst
+                            ? "border-primary/40 bg-primary/5 dark:bg-primary/10"
+                            : "border-border bg-card"
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between mb-1.5">
+                            <span className="text-[10px] font-mono uppercase font-semibold text-muted-foreground">
+                              {layerLabel}
+                            </span>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted/80 text-foreground">
+                              Hop {idx}
+                            </span>
+                          </div>
+                          <div className="font-mono text-xs font-medium break-all text-foreground">
+                            {step}
+                          </div>
+                        </div>
+
+                        {idx < steps.length - 1 && (
+                          <div className="mt-2 pt-2 border-t border-border/40 flex items-center justify-between text-[10px] text-muted-foreground">
+                            <span>propagates via</span>
+                            <ArrowRight className="h-3 w-3 text-primary animate-pulse" />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Path Analysis Metadata & Explanation */}
+                <div className="rounded-md bg-muted/40 border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-foreground">Path Summary:</span>
+                    <span>
+                      Weakness in <span className="font-mono text-foreground font-medium">{finding.package}</span> is reachable across{" "}
+                      <span className="font-mono font-medium text-foreground">{steps.length - 1} hop(s)</span> from entry point{" "}
+                      <span className="font-mono text-foreground font-medium">{steps[0]}</span>.
+                    </span>
+                  </div>
+                  {finding.evidenceId && (
+                    <span className="text-[11px] text-primary flex items-center gap-1 font-mono shrink-0">
+                      <FileCheck className="h-3 w-3" />
+                      Evidence: {finding.evidenceId.slice(0, 32)}...
+                    </span>
+                  )}
+                </div>
+
+                {/* Structural vs Runtime Disclaimer */}
+                <p className="text-[11px] text-muted-foreground/75 italic">
+                  Note: Static attack paths demonstrate architectural exposure through the dependency call graph.
+                  Runtime exploitation requires active control flow reachability, evaluated by Member 2 contextual intelligence.
+                </p>
+              </div>
+            );
+          })()}
         </CardContent>
       </Card>
 

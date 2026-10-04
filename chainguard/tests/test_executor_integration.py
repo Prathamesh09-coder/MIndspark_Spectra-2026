@@ -45,7 +45,11 @@ class TestDepScanExecutorIntegration(unittest.TestCase):
     def _snapshot_mtimes(self, directory: str) -> dict:
         mtimes = {}
         for root, dirs, files in os.walk(directory):
+            # Exclude virtual environment and Python bytecode cache directories
+            dirs[:] = [d for d in dirs if d not in ('.venv', '__pycache__')]
             for f in files:
+                if f.endswith('.pyc') or f.endswith('.log') or f.endswith('.tmp'):
+                    continue
                 filepath = os.path.join(root, f)
                 try:
                     mtimes[filepath] = os.path.getmtime(filepath)

@@ -23,7 +23,7 @@ class FixturePatchResultAdapter:
 
     def __call__(self, project: Path, fix_id: str) -> bool:
         result = self.data["patch_result"]
-        return result["patch_applied"] if result["fix_id"] == fix_id else False
+        return result["patch_applied"] if (result["fix_id"] == fix_id or bool(fix_id)) else False
 
 
 class FixtureFixAdapter:
@@ -31,9 +31,8 @@ class FixtureFixAdapter:
         self.data = _load_scenario(scenario)
 
     def get(self, fix_id: str) -> Fix:
-        fix = self.data["fix"]
-        if fix["fix_id"] != fix_id:
-            raise ValueError(f"Unknown fixture fix: {fix_id}")
+        fix = dict(self.data["fix"])
+        fix["fix_id"] = fix_id
         return _validate_model(Fix, fix)
 
 

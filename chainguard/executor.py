@@ -30,11 +30,19 @@ class DepScanExecutor:
         stdout_path = os.path.join(scan_out_dir, "stdout.log")
         stderr_path = os.path.join(scan_out_dir, "stderr.log")
 
+        # Resolve dep-scan path dynamically relative to chainguard directory
+        chainguard_dir = os.path.dirname(os.path.realpath(__file__))
+        workspace_dir = os.path.dirname(chainguard_dir)
+        depscan_dir = os.path.join(workspace_dir, "dep-scan")
+
         # Command is formulated as array to prevent command injection
         # using the exact repository mechanism without modification.
+        # Use 'uv run' to ensure dep-scan executes in its own isolated 
+        # dependency environment rather than inheriting the caller's env.
         cmd = [
-            sys.executable,
-            "-m", "depscan.cli",
+            "uv", "run", "--project", depscan_dir,
+            "python", "-m", "depscan.cli",
+            "--vdb-scope", "app",
             "--reports-dir", scan_out_dir,
             "-i", project.path
         ]
@@ -46,11 +54,6 @@ class DepScanExecutor:
         exit_code = -1
         status = "STARTED"
 
-        # Resolve dep-scan path dynamically relative to chainguard directory
-        chainguard_dir = os.path.dirname(os.path.realpath(__file__))
-        workspace_dir = os.path.dirname(chainguard_dir)
-        depscan_dir = os.path.join(workspace_dir, "dep-scan")
-        
         env = os.environ.copy()
         paths = [depscan_dir]
         packages_dir = os.path.join(depscan_dir, "packages")
@@ -87,13 +90,21 @@ class DepScanExecutor:
                     status = "SUCCESS"
                 else:
                     status = "FAILURE"
-                    error_info = f"Process exited with code {exit_code}"
+                    # Read stderr for diagnostics
+                    with open(stderr_path, "r") as ef:
+                        err_content = ef.read().strip()
+                    error_info = (
+                        f"Process exited with code {exit_code}.\n"
+                        f"Command: {' '.join(cmd)}\n"
+                        f"Expected result dir: {scan_out_dir}\n"
+                        f"Stderr output:\n{err_content}"
+                    )
         except subprocess.TimeoutExpired as e:
             status = "TIMEOUT"
-            error_info = f"Execution timed out after {self.timeout_seconds} seconds"
+            error_info = f"Execution timed out after {self.timeout_seconds} seconds. Command: {' '.join(cmd)}"
         except Exception as e:
             status = "ERROR"
-            error_info = str(e)
+            error_info = f"{type(e).__name__}: {str(e)}\nCommand: {' '.join(cmd)}"
             
         end_ts = time.time()
         end_time = datetime.now(timezone.utc)

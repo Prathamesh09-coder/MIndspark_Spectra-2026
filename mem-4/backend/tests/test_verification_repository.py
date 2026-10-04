@@ -4,6 +4,7 @@ import sqlite3
 
 from app.repositories.verification import DEFAULT_DATABASE_URL, VerificationRepository
 from app.schemas.receipt import ReceiptFinding, TrustReceipt
+from app.schemas.scan import ScanResult
 from app.schemas.security_diff import (
     AttackPathDiff,
     DependencyDiff,
@@ -20,6 +21,7 @@ from app.schemas.verification import (
     VerificationConditions,
     VerificationResult,
 )
+from app.services.owasp_normalizer import OwaspNormalizer
 
 
 def test_repository_initializes_and_persists_all_verification_data(tmp_path):
@@ -66,6 +68,32 @@ def test_repository_initializes_and_persists_all_verification_data(tmp_path):
     with sqlite3.connect(database_path) as connection:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(verification_runs)")}
     assert {"verification_id", "started_at", "completed_at", "status"} <= columns
+
+
+def test_repository_persists_scan_state_in_the_existing_database(tmp_path):
+    database_url = f"sqlite:///{(tmp_path / 'scans.db').as_posix()}"
+    repository = VerificationRepository(database_url=database_url)
+    state = OwaspNormalizer.normalize(
+        {"dependencies": [], "vulnerabilities": [], "attack_paths": [], "licenses": [], "risk_level": "LOW", "risk_score": 0},
+        project_id="project-1",
+        scan_id="scan-1",
+    )
+    scan = ScanResult(
+        scan_id="scan-1",
+        project_id="project-1",
+        project_path=str(tmp_path),
+        timestamp=datetime.now(timezone.utc),
+        status="COMPLETE",
+        security_state=state,
+    )
+    repository.initialize()
+    repository.save_scan(scan)
+    recreated = VerificationRepository(database_url=database_url)
+    assert recreated.get_scan("scan-1").security_state.state_id == state.state_id
+    assert recreated.get_latest_scan("project-1").scan_id == "scan-1"
+    with sqlite3.connect(tmp_path / "scans.db") as connection:
+        tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"verification_runs", "project_scans"} <= tables
 
 
 def test_repository_uses_local_sqlite_default_when_database_url_is_missing(tmp_path, monkeypatch):

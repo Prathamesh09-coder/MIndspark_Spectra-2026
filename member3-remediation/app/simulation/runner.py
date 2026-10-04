@@ -130,14 +130,23 @@ class SimulationRunner:
             cwd=str(root_dir),
         )
 
+        comm_task = asyncio.create_task(proc.communicate())
         try:
             stdout, stderr = await asyncio.wait_for(
-                proc.communicate(),
+                comm_task,
                 timeout=self.settings.simulation_timeout_seconds,
             )
         except asyncio.TimeoutError:
             proc.kill()
+            await comm_task  # Await the cancelled task
             raise asyncio.TimeoutError("Scan timed out")
+        except asyncio.CancelledError:
+            proc.kill()
+            try:
+                await comm_task
+            except asyncio.CancelledError:
+                pass
+            raise
 
         # Parse scan outputs from target directory
         findings, licenses = self._inspect_manifest_artifacts(target_dir)

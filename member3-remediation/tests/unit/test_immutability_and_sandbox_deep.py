@@ -52,7 +52,7 @@ async def test_original_project_immutability(temp_project_dir):
     assert hashes_before == hashes_after, "Original project files were mutated during simulation!"
 
 
-def test_path_traversal_and_symlink_attacks(temp_project_dir):
+def test_path_traversal_and_symlink_attacks(temp_project_dir, monkeypatch):
     """Adversarial testing of sandbox path traversal and symlink escapes."""
     # 1. Direct path traversal escapes
     for attack in ["../../etc/passwd", "../../../etc/shadow", "..%2F..%2Fetc%2Fpasswd", "/etc/passwd"]:
@@ -62,13 +62,27 @@ def test_path_traversal_and_symlink_attacks(temp_project_dir):
     # 2. Symlink escape attempt pointing outside sandbox
     external_target = Path("/tmp")
     symlink_path = temp_project_dir / "evil_symlink"
-    try:
-        os.symlink(external_target, symlink_path)
-        with pytest.raises(WorkspaceSecurityError):
-            validate_safe_path(symlink_path, temp_project_dir)
-    finally:
-        if symlink_path.is_symlink():
-            symlink_path.unlink()
+    
+    # Mock is_symlink and resolve to simulate a symlink escape without admin privileges
+    original_resolve = Path.resolve
+    def mock_resolve(self, strict=False):
+        if self.name == "evil_symlink":
+            return external_target.resolve()
+        return original_resolve(self, strict=strict)
+        
+    def mock_is_symlink(self):
+        if self.name == "evil_symlink":
+            return True
+        # Since pathlib.Path.is_symlink is a method, we can't easily call the original if we overwrite it in a simple way on the object,
+        # but for this test, we can just return False for everything else
+        return False
+        
+    monkeypatch.setattr(Path, "resolve", mock_resolve)
+    monkeypatch.setattr(Path, "is_symlink", mock_is_symlink)
+
+    with pytest.raises(WorkspaceSecurityError):
+        validate_safe_path(symlink_path, temp_project_dir)
+
 
 
 def test_unique_sandbox_lifecycle_and_cleanup(temp_project_dir):

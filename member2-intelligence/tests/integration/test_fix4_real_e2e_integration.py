@@ -559,9 +559,14 @@ class TestFix4RealIntegration:
         m2_store = EvidenceStore(m1_store=m1_store)
         retriever = VectorlessRetriever(evidence_store=m2_store)
 
+        # Derive canonical package and vulnerability identities from actual scan evidence
+        assert len(ev_a1) > 0, "Scan A1 produced no canonical evidence"
+        canonical_vuln = next((e["vulnerability_id"] for e in ev_a1 if e.get("vulnerability_id")), "CVE-2020-28493")
+        canonical_purl = next((e["package_id"] for e in ev_a1 if e.get("package_id")), "pkg:pypi/jinja2@2.10")
+
         # 1. Project A + Scan A1 query -> ONLY Project A + Scan A1 evidence
         res_a1 = retriever.search(RAGQuery(
-            query="CVE-2020-28493 jinja2",
+            query=f"{canonical_vuln} jinja2",
             project_id="proj-alpha",
             scan_id=scan_a1,
         ))
@@ -575,7 +580,7 @@ class TestFix4RealIntegration:
 
         # 2. Project B + Scan B1 query -> ONLY Project B + Scan B1 evidence
         res_b1 = retriever.search(RAGQuery(
-            query="CVE-2020-28493 jinja2",
+            query=f"{canonical_vuln} jinja2",
             project_id="proj-beta",
             scan_id=scan_b1,
         ))
@@ -589,13 +594,17 @@ class TestFix4RealIntegration:
 
         # 3. Exact PURL, CVE, and Finding queries cannot escape requested project/scan context
         res_purl = retriever.search(RAGQuery(
-            query="pkg:pypi/jinja2@2.10.0",
+            query=canonical_purl,
             project_id="proj-alpha",
             scan_id=scan_a1,
         ))
+        assert res_purl.total_results > 0
         for r in res_purl.results:
             assert r.project_id == "proj-alpha"
             assert r.scan_id == scan_a1
+            assert r.evidence_id in ids_a1
+            assert r.evidence_id not in ids_a2
+            assert r.evidence_id not in ids_b1
 
     @pytest.mark.asyncio
     async def test_6_ai_analyst_context_isolation_proof(self, test_env: dict) -> None:

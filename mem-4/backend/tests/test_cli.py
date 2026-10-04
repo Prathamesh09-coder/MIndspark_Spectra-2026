@@ -3,7 +3,6 @@ import json
 
 from chainguard_cli.cli import (
     EXIT_API_ERROR,
-    EXIT_NOT_IMPLEMENTED,
     EXIT_OK,
     EXIT_VERIFICATION_FAILED,
     main,
@@ -188,9 +187,69 @@ def test_api_errors_and_placeholders_have_distinct_exit_codes():
     assert "not found" in stderr.getvalue()
 
     stderr = io.StringIO()
-    code = main(["scan"], stdout=io.StringIO(), stderr=stderr)
-    assert code == EXIT_NOT_IMPLEMENTED
-    assert "not implemented yet" in stderr.getvalue()
+    stdout = io.StringIO()
+    code = main(["scan", "project"], client=FakeApiClient({"status": "ERROR", "error": "analyzer unavailable"}), stdout=stdout, stderr=stderr)
+    assert code == EXIT_VERIFICATION_FAILED
+    assert "Scan ID" in stdout.getvalue()
+
+
+def test_scan_cli_posts_project_and_summarizes_actual_state():
+    api = FakeApiClient({
+        "status": "COMPLETE",
+        "scan_id": "scan-1",
+        "security_state": {
+            "dependencies": {"total": 3},
+            "vulnerabilities": {"findings": [{"severity": "CRITICAL"}, {"severity": "HIGH"}]},
+            "attack_paths": {"total": 1},
+            "licenses": {"findings": [{"status": "NON_COMPLIANT"}]},
+            "risk": {"overall": 82},
+        },
+    })
+    stdout = io.StringIO()
+    code = main(["scan", "./demo", "--project-id", "demo-id"], client=api, stdout=stdout, stderr=io.StringIO())
+    assert code == EXIT_OK
+    assert api.calls == [("POST", "/api/scan", {"project_path": "./demo", "project_id": "demo-id"})]
+    for text in ("Scan ID: scan-1", "Dependencies: 3", "CRITICAL 1", "HIGH 1", "Attack paths: 1", "License issues: 1", "Overall risk: 82"):
+        assert text in stdout.getvalue()
+
+
+def test_findings_cli_uses_persisted_scan_and_severity_filter():
+    api = FakeApiClient({"scan_id": "scan-1", "findings": [
+        {"severity": "HIGH", "vulnerability_id": "CVE-1", "package": "demo", "version": "1", "affected_versions": ["<2"]},
+        {"severity": "LOW", "vulnerability_id": "CVE-2", "package": "demo", "version": "1"},
+    ]})
+    stdout = io.StringIO()
+    code = main(["findings", "--scan-id", "scan-1", "--severity", "high"], client=api, stdout=stdout, stderr=io.StringIO())
+    assert code == EXIT_OK
+    assert api.calls == [("GET", "/api/findings?scan_id=scan-1")]
+    assert "CVE-1" in stdout.getvalue()
+    assert "CVE-2" not in stdout.getvalue()
+
+
+def test_read_only_cli_commands_resolve_latest_scan():
+    for command, endpoint, key in (
+        ("dependencies", "/api/dependencies?scan_id=scan-latest", "dependencies"),
+        ("attack-paths", "/api/attack-paths?scan_id=scan-latest", "attack_paths"),
+    ):
+        api = FakeApiClient({"scan_id": "scan-latest", key: {"packages": [], "paths": [], "total": 0}})
+        code = main([command], client=api, stdout=io.StringIO(), stderr=io.StringIO())
+        assert code == EXIT_OK
+        assert api.calls == [("GET", "/api/scans/latest"), ("GET", endpoint)]
+
+
+def test_what_if_and_fix_cli_use_backend_contracts_and_surface_not_verified():
+    what_if_api = FakeApiClient({"hypothetical": True, "package": "demo", "current_version": "1", "proposed_version": "2", "diff": {}, "regressions": []})
+    out = io.StringIO()
+    assert main(["what-if", "demo", "2", "--scan-id", "s1"], client=what_if_api, stdout=out, stderr=io.StringIO()) == EXIT_OK
+    assert what_if_api.calls[0] == ("POST", "/api/what-if", {"scan_id": "s1", "package": "demo", "proposed_version": "2"})
+    assert "HYPOTHETICAL" in out.getvalue()
+
+    fix_api = FakeApiClient({"fix_id": "f1", "status": "NOT_APPLIED", "patch_applied": False, "patch_summary": "No change"})
+    out = io.StringIO()
+    code = main(["fix", ".", "--fix-id", "f1", "--scan-id", "s1", "--vulnerability-id", "CVE-1"], client=fix_api, stdout=out, stderr=io.StringIO())
+    assert code == EXIT_VERIFICATION_FAILED
+    assert fix_api.calls[0][1] == "/api/fix"
+    assert "NOT_APPLIED" in out.getvalue()
 
 
 def test_help_is_available_for_root_and_commands(capsys):

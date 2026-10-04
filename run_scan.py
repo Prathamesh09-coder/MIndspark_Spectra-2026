@@ -10,28 +10,28 @@ from chainguard.store import EvidenceStore
 # Configure logging so you can see the stages progressing
 logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
 
-def run_manual_scan(target_directory: str, project_id: str):
+def run_manual_scan(target_dir: str, project_id: str):
     print(f"==================================================")
-    print(f"🚀 Starting ChainGuard Manual Scan")
-    print(f"📁 Target Directory: {target_directory}")
-    print(f"🆔 Project ID: {project_id}")
+    print(f" Starting ChainGuard Manual Scan")
+    print(f" Target Directory: {target_dir}")
+    print(f" Project ID: {project_id}")
     print(f"==================================================")
 
     # 1. Initialize the Evidence Store (using a local sqlite file for persistence)
     db_path = "chainguard_evidence.db"
     store = EvidenceStore(db_path)
-    print(f"✅ Initialized Evidence Store at: {db_path}")
+    print(f" Initialized Evidence Store at: {db_path}")
 
     # 2. Initialize the Scan Manager
     manager = ScanManager(db_path)
-    print(f"✅ Initialized Scan Manager")
+    print(f" Initialized Scan Manager")
 
     # 3. Run the end-to-end pipeline
-    print("\n--- ⏳ Executing Pipeline ---")
-    scan_id = manager.run_scan_pipeline(target_directory, project_id, store)
+    print("\n---  Executing Pipeline ---")
+    scan_id = manager.run_scan_pipeline(target_dir, project_id, store)
     
     # 4. Retrieve the results
-    print("\n--- 📊 Scan Results ---")
+    print("\n---  Scan Results ---")
     scan_record = manager.get_scan(scan_id)
     
     print(f"Scan ID: {scan_record['scan_id']}")
@@ -52,25 +52,34 @@ def run_manual_scan(target_directory: str, project_id: str):
             packages = [n for n in nodes if n["label"] == "Package"]
             vulnerabilities = [n for n in nodes if n["label"] == "Vulnerability"]
             
-            print(f"\n🧩 Graph Summary:")
+            print(f"\n Graph Summary:")
             print(f"  - Total Packages Found: {len(packages)}")
             print(f"  - Total Vulnerabilities Found: {len(vulnerabilities)}")
             print(f"  - Total Relationships (Edges): {len(edges)}")
             
             if vulnerabilities:
-                print("\n⚠️ Vulnerabilities:")
+                print("\n Vulnerabilities:")
                 for v in vulnerabilities:
                     props = v.get("properties", {})
-                    print(f"  - [{props.get('severity', 'UNKNOWN')}] {v['id']} ({props.get('source_name', 'N/A')})")
+                    # Find packages that have this vulnerability
+                    affected_pkgs = []
+                    for e in edges:
+                        if e["target"] == v["id"] and e["relationship"] == "HAS_VULNERABILITY":
+                            pkg_node = next((p for p in packages if p["id"] == e["source"]), None)
+                            if pkg_node:
+                                affected_pkgs.append(pkg_node["properties"].get("name", "Unknown"))
+                    
+                    pkg_str = ", ".join(affected_pkgs) if affected_pkgs else "N/A"
+                    print(f"  - [{props.get('severity', 'UNKNOWN')}] {v['id']} ({pkg_str})")
         else:
-            print("\n⚠️ No Evidence Graph was generated.")
+            print("\n No Evidence Graph was generated.")
             
-        print(f"\n💾 Evidence Store Query:")
+        print(f"\n Evidence Store Query:")
         evidence = store.query(scan_id=scan_id)
         print(f"  - Total evidence records persisted in DB: {len(evidence)}")
         
     else:
-        print(f"\n❌ Pipeline failed to complete successfully.")
+        print(f"\n Pipeline failed to complete successfully.")
         print(f"Error Info: {scan_record.get('error_info')}")
 
     print(f"==================================================")

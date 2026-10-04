@@ -39,7 +39,18 @@ class OwaspNormalizer:
         findings, finding_incomplete = _normalize_findings(
             raw_result.get("vulnerabilities", []), package_index
         )
-        incomplete = incomplete or finding_incomplete
+        incomplete = incomplete or finding_incomplete or not {
+            "dependencies", "vulnerabilities"
+        }.issubset(raw_result)
+
+        attack_paths, attack_paths_incomplete = _normalize_attack_paths(
+            raw_result.get("attack_paths"), package_index
+        )
+        licenses, licenses_incomplete = _normalize_licenses(
+            raw_result.get("licenses"), package_index
+        )
+        risk, risk_incomplete = _normalize_risk(raw_result)
+        incomplete = incomplete or attack_paths_incomplete or licenses_incomplete or risk_incomplete
 
         return SecurityState(
             state_id=state_id or str(uuid4()),
@@ -55,9 +66,9 @@ class OwaspNormalizer:
             ),
             vulnerabilities=VulnerabilitiesState(total=len(findings), findings=findings),
             reachability=ReachabilityState(),
-            attack_paths=AttackPathsState(),
-            licenses=LicensesState(),
-            risk=RiskState(),
+            attack_paths=attack_paths,
+            licenses=licenses,
+            risk=risk,
             evidence=EvidenceState(source_scan_id=scan_id),
         )
 
@@ -78,7 +89,14 @@ def _normalize_packages(raw_packages: Any):
             incomplete = True
             continue
         package_id = str(item.get("purl") or f"{name}@{version}")
-        relationship = "DIRECT" if item.get("direct", True) else "TRANSITIVE"
+        relationship_value = item.get("relationship")
+        if relationship_value in {"DIRECT", "TRANSITIVE"}:
+            relationship = relationship_value
+        elif "direct" in item:
+            relationship = "DIRECT" if item["direct"] else "TRANSITIVE"
+        else:
+            relationship = "UNKNOWN"
+            incomplete = True
         try:
             package = DependencyPackage(
                 package_id=package_id,
@@ -133,11 +151,114 @@ def _normalize_findings(raw_findings: Any, package_index: dict[tuple[str, str], 
                     fixed_versions=_string_values(
                         _first(item, "fixed_versions", "fixed_version", "fixed")
                     ),
+                    description=_first(item, "description", "summary"),
+                    remediation=_first(item, "remediation", "recommended_action", "fix_recommendation"),
+                    dependency_path=_string_values(item.get("dependency_path")),
                 )
             )
         except (TypeError, ValueError):
             incomplete = True
     return findings, incomplete
+
+
+def _normalize_attack_paths(raw_paths: Any, package_index: dict[tuple[str, str], str]):
+    if raw_paths is None:
+        return AttackPathsState(), True
+    if not isinstance(raw_paths, list):
+        return AttackPathsState(), True
+    paths = []
+    incomplete = False
+    from app.schemas.security_state import AttackPath
+
+    for index, item in enumerate(raw_paths):
+        if not isinstance(item, dict):
+            incomplete = True
+            continue
+        nodes = _string_values(item.get("nodes", item.get("dependency_path", [])))
+        vulnerability_id = _first(item, "vulnerability_id")
+        path_id = _first(item, "path_id", "id")
+        if not path_id:
+            incomplete = True
+            continue
+        paths.append(
+            AttackPath(
+                path_id=str(path_id or f"path-{index + 1}"),
+                entry_point=_first(item, "entry_point"),
+                nodes=nodes,
+                vulnerability_id=str(vulnerability_id) if vulnerability_id else None,
+                status=str(item.get("status", "UNKNOWN")),
+            )
+        )
+    return AttackPathsState(status="AVAILABLE", total=len(paths), paths=paths), incomplete
+
+
+def _normalize_licenses(raw_licenses: Any, package_index: dict[tuple[str, str], str]):
+    if raw_licenses is None:
+        return LicensesState(), True
+    if not isinstance(raw_licenses, list):
+        return LicensesState(), True
+    from app.schemas.security_state import LicenseFinding
+
+    findings = []
+    incomplete = False
+    statuses = []
+    for item in raw_licenses:
+        if not isinstance(item, dict):
+            incomplete = True
+            continue
+        name = _first(item, "package", "package_name", "name")
+        version = _first(item, "version", "installed_version")
+        package_id = item.get("package_id") or item.get("purl")
+        if not package_id and name:
+            package_id = package_index.get((str(name).lower(), str(version or ""))) or f"{name}@{version or 'unknown'}"
+        if not package_id:
+            incomplete = True
+            continue
+        license_name = _first(item, "license", "name")
+        status = str(item.get("status", "UNKNOWN")).upper()
+        if status not in {"COMPLIANT", "NON_COMPLIANT", "UNKNOWN"}:
+            status = "UNKNOWN"
+        statuses.append(status)
+        findings.append(LicenseFinding(package_id=str(package_id), license=license_name, status=status))
+    overall = "NON_COMPLIANT" if "NON_COMPLIANT" in statuses else (
+        "COMPLIANT" if statuses and all(value == "COMPLIANT" for value in statuses) else "UNKNOWN"
+    )
+    return LicensesState(status=overall, findings=findings), incomplete
+
+
+def _normalize_risk(raw_result: dict[str, Any]):
+    raw_risk = raw_result.get("risk")
+    if isinstance(raw_risk, dict):
+        overall = raw_risk.get("overall", raw_risk.get("score", raw_result.get("risk_score")))
+        status = str(raw_risk.get("status", raw_result.get("risk_level", "UNKNOWN")))
+        raw_findings = raw_risk.get("findings", [])
+    else:
+        overall = raw_result.get("risk_score")
+        status = str(raw_result.get("risk_level", "UNKNOWN"))
+        raw_findings = raw_result.get("risk_findings", [])
+    if overall is not None and not isinstance(overall, (int, float)):
+        return RiskState(), True
+    if not isinstance(raw_findings, list):
+        return RiskState(), True
+    from app.schemas.security_state import RiskFinding
+
+    findings = []
+    incomplete = False
+    for item in raw_findings:
+        if not isinstance(item, dict) or not item.get("description"):
+            incomplete = True
+            continue
+        findings.append(
+            RiskFinding(
+                package_id=item.get("package_id"),
+                vulnerability_id=item.get("vulnerability_id"),
+                severity=item.get("severity"),
+                description=str(item["description"]),
+            )
+        )
+    if overall is None or status == "UNKNOWN":
+        incomplete = True
+    return RiskState(status=status, overall=overall, findings=findings), incomplete
 
 
 def _normalize_status(value: Any) -> str:

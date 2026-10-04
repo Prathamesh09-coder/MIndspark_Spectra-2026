@@ -30,6 +30,21 @@ from typing import Any
 import apsw
 from vdb.lib import db6, cve as vcve, CvssV3, VulnerabilityDetail
 from vdb.lib.cve import Vulnerability, CVE1, Containers
+# Extend sys.path to include workspace root (for Member 1) and Member 2 app
+import sys
+import app
+workspace_dir = str(Path(__file__).resolve().parents[3])
+if workspace_dir not in sys.path:
+    sys.path.insert(0, workspace_dir)
+    
+# Ensure chainguard namespace package includes the root workspace
+try:
+    import chainguard
+    cg_path = str(Path(workspace_dir) / "chainguard")
+    if cg_path not in getattr(chainguard, "__path__", []):
+        chainguard.__path__.append(cg_path)
+except ImportError:
+    pass
 
 # Member 1 Imports
 from chainguard.ingestion import ingest_project
@@ -37,9 +52,7 @@ from chainguard.manager import ScanManager
 from chainguard.store import EvidenceStore as Member1EvidenceStore
 
 # Extend app.__path__ to include Member 2 modules
-import sys
-import app
-m2_app_path = str(Path(__file__).resolve().parents[3] / "member2-intelligence" / "app")
+m2_app_path = str(Path(workspace_dir) / "member2-intelligence" / "app")
 if m2_app_path not in app.__path__:
     app.__path__.append(m2_app_path)
 
@@ -159,10 +172,10 @@ def real_e2e_workspace():
 
     # Genuine manifest with known vulnerability
     req_path = os.path.join(project_dir, "requirements.txt")
-    with open(req_path, "w", encoding="utf-8") as f:
+    with open(req_path, "w", encoding="utf-8", newline="\n") as f:
         f.write("jinja2==2.10.0\n")
 
-    initial_content = Path(req_path).read_bytes()
+    initial_content = Path(req_path).read_text(encoding="utf-8").encode("utf-8")
     initial_sha = hashlib.sha256(initial_content).hexdigest()
 
     db_path = os.path.join(temp_dir, "chainguard_canonical.db")
@@ -349,7 +362,7 @@ class TestMember2ToMember3RealE2E:
         # -------------------------------------------------------------
         # STEP 9: Original Workspace Immutability Verification
         # -------------------------------------------------------------
-        post_sha = hashlib.sha256(Path(req_path).read_bytes()).hexdigest()
+        post_sha = hashlib.sha256(Path(req_path).read_text(encoding="utf-8").encode("utf-8")).hexdigest()
         assert post_sha == initial_sha, "Original project workspace must remain byte-for-byte untouched!"
 
         # -------------------------------------------------------------
@@ -559,7 +572,9 @@ class TestMember2ToMember3RealE2E:
         m2_adapted = m1_adapter.adapt_from_scan(scan_id_before, scan_manager)
         m2_findings = m2_adapted["findings"]
         assert len(m2_findings) > 0
-        target_f = next(iter(m2_findings.values()))
+        
+        target_f = next((f for f in m2_findings.values() if f.vulnerability_id == "CVE-2020-28493"), None)
+        assert target_f is not None, "Expected CVE-2020-28493 not found in findings"
 
         m2_adapter = Member2RemediationAdapter()
         m2_contract = m2_adapter.adapt_finding(
@@ -741,7 +756,7 @@ class TestMember2ToMember3RealE2E:
         # -------------------------------------------------------------
         # 7. Isolation Invariant: Source Workspace Unchanged
         # -------------------------------------------------------------
-        final_content = Path(req_path).read_bytes()
+        final_content = Path(req_path).read_text(encoding="utf-8").encode("utf-8")
         final_sha = hashlib.sha256(final_content).hexdigest()
         assert final_sha == initial_sha, "Original source workspace must remain untouched!"
 

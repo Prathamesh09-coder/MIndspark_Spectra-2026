@@ -4,7 +4,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
-DependencyRelationship = Literal["DIRECT", "TRANSITIVE"]
+DependencyRelationship = Literal["DIRECT", "TRANSITIVE", "UNKNOWN"]
 
 VulnerabilityStatus = Literal[
     "OPEN",
@@ -63,6 +63,9 @@ class VulnerabilityFinding(BaseModel):
     evidence_ids: list[str] = Field(default_factory=list)
     affected_versions: list[str] = Field(default_factory=list)
     fixed_versions: list[str] = Field(default_factory=list)
+    description: str | None = None
+    remediation: str | None = None
+    dependency_path: list[str] = Field(default_factory=list)
 
 
 class VulnerabilitiesState(BaseModel):

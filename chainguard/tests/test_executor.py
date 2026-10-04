@@ -36,17 +36,17 @@ class TestDepScanExecutor(unittest.TestCase):
         self.assertIsNotNone(result.scan_id)
         
         # Verify the OWASP invocation arguments are exactly as expected
-        import sys
-        expected_cmd = [
-            sys.executable,
-            "-m", "depscan.cli",
-            "--reports-dir", os.path.join(self.output_dir.name, result.scan_id),
-            "-i", self.project.path
-        ]
+        chainguard_dir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+        workspace_dir = os.path.dirname(chainguard_dir)
+        depscan_dir = os.path.join(workspace_dir, "dep-scan")
+
         called_cmd = mock_run.call_args[0][0]
-        
-        self.assertEqual(called_cmd[0], sys.executable)
-        self.assertEqual(called_cmd[1:], expected_cmd[1:])
+        self.assertEqual(called_cmd[0], "uv")
+        self.assertEqual(called_cmd[1:4], ["run", "--project", depscan_dir])
+        self.assertEqual(called_cmd[4:7], ["python", "-m", "depscan.cli"])
+        self.assertEqual(called_cmd[7:9], ["--vdb-scope", "app"])
+        self.assertEqual(called_cmd[9:11], ["--reports-dir", os.path.join(self.output_dir.name, result.scan_id)])
+        self.assertEqual(called_cmd[11:13], ["-i", self.project.path])
 
     @patch('subprocess.run')
     def test_execute_sync_failure(self, mock_run):

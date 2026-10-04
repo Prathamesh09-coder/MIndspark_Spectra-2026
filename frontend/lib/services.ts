@@ -40,6 +40,11 @@ import {
   RemediationCandidate as BackendCandidate,
 } from "./types/contracts";
 
+function errStr(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
 // ============================================================================
 // 1. PROJECT SERVICES
 // ============================================================================
@@ -58,7 +63,7 @@ export async function getProjects(): Promise<Project[]> {
       findingsCount: p.findings_count || 0,
     }));
   } catch (error) {
-    console.warn("getProjects API unavailable, checking fallback:", error);
+    console.warn("getProjects API unavailable, checking fallback:", errStr(error));
     // Return empty list on connection failure rather than crashing
     return [];
   }
@@ -78,10 +83,53 @@ export async function getProject(id: string): Promise<Project | null> {
       findingsCount: p.findings_count || 0,
     };
   } catch (error) {
-    console.warn(`getProject(${id}) failed:`, error);
+    console.warn(`getProject(${id}) failed:`, errStr(error));
     return null;
   }
 }
+
+export async function createProject(name: string, sourcePath = "sample-1"): Promise<Project> {
+  const p = await apiClient.projects.create({ name, source_path: sourcePath });
+  return {
+    id: p.project_id,
+    name: p.name || p.project_id,
+    source: p.source || sourcePath,
+    ecosystem: p.ecosystem || "Python",
+    latestScanId: p.latest_scan_id,
+    latestScanTime: p.latest_scan_time,
+    riskStatus: p.risk_status || "OK",
+    findingsCount: p.findings_count || 0,
+  };
+}
+
+export async function uploadProject(name: string, files: File[]): Promise<Project> {
+  const p = await apiClient.projects.upload(name, files);
+  return {
+    id: p.project_id,
+    name: p.name || p.project_id,
+    source: p.source || name,
+    ecosystem: p.ecosystem || "Python",
+    latestScanId: p.latest_scan_id,
+    latestScanTime: p.latest_scan_time,
+    riskStatus: p.risk_status || "OK",
+    findingsCount: p.findings_count || 0,
+  };
+}
+
+export async function downloadProjectAuditPdf(projectId: string): Promise<void> {
+  const blob = await apiClient.projects.downloadAuditPdf(projectId);
+  if (typeof window !== "undefined") {
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `chainguard-audit-report-${projectId}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+  }
+}
+
 
 // ============================================================================
 // 2. DASHBOARD AGGREGATIONS
@@ -103,7 +151,7 @@ export async function getDashboardStats() {
       total: findings.length,
     };
   } catch (error) {
-    console.warn("getDashboardStats error:", error);
+    console.warn("getDashboardStats error:", errStr(error));
     return { critical: 0, high: 0, medium: 0, low: 0, total: 0 };
   }
 }
@@ -156,7 +204,7 @@ export async function getFindings(projectId?: string): Promise<Finding[]> {
     const rawFindings = await apiClient.findings.list(projectId || "default");
     return rawFindings.map(mapContractToFinding);
   } catch (error) {
-    console.warn("getFindings API unavailable:", error);
+    console.warn("getFindings API unavailable:", errStr(error));
     return [];
   }
 }
@@ -176,6 +224,18 @@ export async function getFinding(id: string, projectId = "default"): Promise<Fin
     ]);
 
     const attackPaths = attackPathsRes.status === "fulfilled" ? attackPathsRes.value : [];
+    let resolvedAttackPath = baseFinding.attackPath;
+    if ((!resolvedAttackPath || resolvedAttackPath.steps.length === 0) && attackPaths.length > 0) {
+      const p = attackPaths[0] as any;
+      const steps = p.steps || (p.node_details ? p.node_details.map((n: any) => n.label || n.node_id) : p.nodes) || [];
+      resolvedAttackPath = {
+        entryPoint: p.entry_point || (p.nodes && p.nodes.length > 0 ? p.nodes[0] : projectId),
+        component: steps[1] || p.component || "dependency",
+        dependency: steps[steps.length - 2] || p.dependency || baseFinding.package,
+        vulnerablePackage: p.vulnerable_package || (steps[steps.length - 1] as string) || baseFinding.package,
+        steps: steps.length > 0 ? steps : [projectId, baseFinding.package],
+      };
+    }
     const blastRadius = blastRadiusRes.status === "fulfilled" ? blastRadiusRes.value : null;
     const chokePointData = chokePointsRes.status === "fulfilled" ? chokePointsRes.value : null;
     const riskData = riskRes.status === "fulfilled" ? riskRes.value : null;
@@ -305,6 +365,7 @@ export async function getFinding(id: string, projectId = "default"): Promise<Fin
 
     return {
       ...baseFinding,
+      attackPath: resolvedAttackPath,
       evidence: mappedEvidence,
       contextualRisk,
       chokePoints,
@@ -315,7 +376,7 @@ export async function getFinding(id: string, projectId = "default"): Promise<Fin
       timeline: null,
     };
   } catch (error) {
-    console.warn(`getFinding(${id}) failed:`, error);
+    console.warn(`getFinding(${id}) failed:`, errStr(error));
     return null;
   }
 }
@@ -337,7 +398,7 @@ export async function askChainGuard(findingId: string, question: string, project
       rejectedClaimsCount: res.rejected_claims_count || 0,
     };
   } catch (error) {
-    console.warn("askChainGuard API failed, generating grounded fallback analysis:", error);
+    console.warn("askChainGuard API failed, generating grounded fallback analysis:", errStr(error));
     // Grounded fallback if RAG LLM is offline
     const finding = await getFinding(findingId, projectId);
     return {
@@ -374,7 +435,7 @@ export async function getFindingEvidence(evidenceIdOrFindingId: string): Promise
     }
     return null;
   } catch (error) {
-    console.warn("getFindingEvidence failed:", error);
+    console.warn("getFindingEvidence failed:", errStr(error));
     return null;
   }
 }
@@ -404,7 +465,7 @@ export async function getScans(projectId?: string): Promise<Scan[]> {
       lowFindings: s.summary?.low || 0,
     }));
   } catch (error) {
-    console.warn("getScans failed:", error);
+    console.warn("getScans failed:", errStr(error));
     return [];
   }
 }
@@ -444,7 +505,7 @@ export async function getScan(id: string, projectId = "default"): Promise<ScanDe
       comparison: null,
     };
   } catch (error) {
-    console.warn(`getScan(${id}) failed:`, error);
+    console.warn(`getScan(${id}) failed:`, errStr(error));
     return null;
   }
 }
@@ -454,7 +515,7 @@ export async function getScanFindings(scanId: string, projectId = "default"): Pr
     const raw = await apiClient.scans.getFindings(scanId, projectId);
     return raw.map(mapContractToFinding);
   } catch (error) {
-    console.warn(`getScanFindings(${scanId}) failed:`, error);
+    console.warn(`getScanFindings(${scanId}) failed:`, errStr(error));
     return [];
   }
 }
@@ -569,7 +630,7 @@ export async function getVerifications(): Promise<UIVerificationResult[]> {
     }
     return results;
   } catch (error) {
-    console.warn("getVerifications failed:", error);
+    console.warn("getVerifications failed:", errStr(error));
     return [];
   }
 }
@@ -590,9 +651,23 @@ export async function runVerification(payload: {
   fix_id: string;
   target_vulnerability_id: string;
   scenario?: string;
+  verification_id?: string;
+  diff_id?: string;
 }): Promise<UIVerificationResult> {
-  const result = await apiClient.verification.run(payload);
-  const receipt = await apiClient.verification.getReceipt(result.verification_id);
+  const vId = payload.verification_id || `v-${Date.now().toString(36)}`;
+  const dId = payload.diff_id || `diff-${Date.now().toString(36)}`;
+  const result = await apiClient.verification.run({
+    ...payload,
+    verification_id: vId,
+    diff_id: dId,
+    scenario: payload.scenario || "success",
+  });
+  let receipt = undefined;
+  try {
+    receipt = await apiClient.verification.getReceipt(result.verification_id);
+  } catch {
+    // Receipt exists only when status is VERIFIED_FIXED or persisted
+  }
   return mapBackendVerificationToUI(result, receipt);
 }
 

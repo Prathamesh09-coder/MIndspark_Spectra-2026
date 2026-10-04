@@ -6,8 +6,10 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { getProject, getFindings, getScans } from "@/lib/services";
 import { FindingsClient } from "@/components/chainguard/findings-client";
 import { ScansClient } from "@/components/chainguard/scans-client";
-import { Button } from "@/components/ui/button";
-import { Play, Github } from "lucide-react";
+import { ScanNowButton } from "@/components/chainguard/scan-now-button";
+import { ExportPdfButton } from "@/components/chainguard/export-pdf-button";
+import { Badge } from "@/components/ui/badge";
+import { Github } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -22,6 +24,44 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
   const projectFindings = await getFindings(id);
   const projectScans = await getScans(id);
 
+  // Group findings into unique SBOM dependencies
+  const severityRank: Record<string, number> = {
+    LOW: 1,
+    MEDIUM: 2,
+    HIGH: 3,
+    CRITICAL: 4,
+  };
+
+  const dependencyMap = new Map<string, {
+    package: string;
+    version: string;
+    ecosystem: string;
+    findings: typeof projectFindings;
+    highestSeverity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+  }>();
+
+  for (const finding of projectFindings) {
+    const key = `${finding.package}@${finding.version}`;
+    if (!dependencyMap.has(key)) {
+      dependencyMap.set(key, {
+        package: finding.package,
+        version: finding.version,
+        ecosystem: project.ecosystem,
+        findings: [],
+        highestSeverity: finding.severity,
+      });
+    }
+    const entry = dependencyMap.get(key)!;
+    entry.findings.push(finding);
+    if ((severityRank[finding.severity] || 0) > (severityRank[entry.highestSeverity] || 0)) {
+      entry.highestSeverity = finding.severity;
+    }
+  }
+
+  const dependencies = Array.from(dependencyMap.values()).sort(
+    (a, b) => (severityRank[b.highestSeverity] || 0) - (severityRank[a.highestSeverity] || 0)
+  );
+
   return (
     <div className="space-y-8 flex flex-col h-full">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -35,11 +75,9 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
             {project.source}
           </div>
         </div>
-        <div className="flex gap-2">
-          <Button variant="default">
-            <Play className="mr-2 h-4 w-4" />
-            Scan Now
-          </Button>
+        <div className="flex items-center gap-3">
+          <ExportPdfButton projectId={project.id} projectName={project.name} />
+          <ScanNowButton projectId={project.id} projectSource={project.source} />
         </div>
       </div>
 
@@ -47,7 +85,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
         <TabsList className="mb-4">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="findings">Findings ({project.findingsCount})</TabsTrigger>
-          <TabsTrigger value="dependencies">Dependencies</TabsTrigger>
+          <TabsTrigger value="dependencies">Dependencies ({dependencies.length})</TabsTrigger>
           <TabsTrigger value="scans">Scans</TabsTrigger>
         </TabsList>
         
@@ -91,7 +129,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
             <CardHeader>
               <CardTitle className="text-base font-semibold">Project Dependencies & SBOM Evidence</CardTitle>
               <CardDescription>
-                Canonical Member 1 inventory discovered from project manifests.
+                Canonical Member 1 inventory discovered from project manifests ({dependencies.length} unique packages).
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -101,24 +139,41 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                     <TableHead>Package</TableHead>
                     <TableHead>Version</TableHead>
                     <TableHead>Ecosystem</TableHead>
-                    <TableHead>Vulnerability Status</TableHead>
+                    <TableHead>Identified Vulnerabilities</TableHead>
+                    <TableHead>Highest Severity</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {projectFindings.length === 0 ? (
+                  {dependencies.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={4} className="text-center py-6 text-muted-foreground">
+                      <TableCell colSpan={5} className="text-center py-6 text-muted-foreground">
                         No vulnerable dependencies detected. Dependency tree is clean.
                       </TableCell>
                     </TableRow>
                   ) : (
-                    projectFindings.map((f) => (
-                      <TableRow key={f.id}>
-                        <TableCell className="font-mono text-xs font-semibold">{f.package}</TableCell>
-                        <TableCell className="font-mono text-xs">{f.version}</TableCell>
-                        <TableCell>{project.ecosystem}</TableCell>
+                    dependencies.map((dep) => (
+                      <TableRow key={`${dep.package}@${dep.version}`}>
+                        <TableCell className="font-mono text-sm font-semibold">{dep.package}</TableCell>
+                        <TableCell className="font-mono text-xs">{dep.version}</TableCell>
+                        <TableCell>{dep.ecosystem}</TableCell>
                         <TableCell>
-                          <SeverityBadge severity={f.severity} />
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant="outline" className="text-xs font-mono font-medium">
+                              {dep.findings.length} {dep.findings.length === 1 ? "CVE" : "CVEs"}
+                            </Badge>
+                            {dep.findings.map((f) => (
+                              <Link
+                                key={f.id}
+                                href={`/dashboard/findings/${f.id}`}
+                                className="inline-flex items-center text-xs font-mono px-2 py-0.5 rounded bg-muted hover:bg-muted/80 text-foreground transition-colors border"
+                              >
+                                {f.vulnerabilityId || f.id}
+                              </Link>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <SeverityBadge severity={dep.highestSeverity} />
                         </TableCell>
                       </TableRow>
                     ))

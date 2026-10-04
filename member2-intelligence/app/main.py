@@ -12,10 +12,21 @@ All intelligence logic lives in service/domain layers — NOT in route handlers.
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+# Ensure workspace root (for chainguard package) and member directory are in sys.path
+_repo_root = str(Path(__file__).resolve().parent.parent.parent)
+_member_root = str(Path(__file__).resolve().parent.parent)
+for _p in (_repo_root, _member_root):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
 from contextlib import asynccontextmanager
 from collections.abc import AsyncGenerator
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.core.logging import get_logger, setup_logging
@@ -77,6 +88,13 @@ def create_app() -> FastAPI:
 
     # ── Middleware ────────────────────────────────────────────────────
     app.add_middleware(RequestIDMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     # ── Routes ───────────────────────────────────────────────────────
     app.include_router(health_router, prefix="/api/v1")

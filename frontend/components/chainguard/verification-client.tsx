@@ -38,6 +38,8 @@ import {
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
+import { TriggerVerificationDialog } from "@/components/chainguard/trigger-verification-dialog";
+import { ExportPdfButton } from "@/components/chainguard/export-pdf-button";
 
 interface VerificationClientProps {
   verifications: VerificationResult[];
@@ -50,6 +52,7 @@ export function VerificationClient({
   timelineEvents,
   initialFindingId,
 }: VerificationClientProps) {
+  const [runs, setRuns] = useState<VerificationResult[]>(verifications);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [selectedVerif, setSelectedVerif] = useState<VerificationResult | null>(() => {
@@ -61,19 +64,19 @@ export function VerificationClient({
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const stats = useMemo(() => {
-    const verified = verifications.filter((v) => v.overallStatus === "VERIFIED").length;
-    const failed = verifications.filter((v) => v.overallStatus === "FAILED").length;
-    const inProgress = verifications.filter((v) => v.overallStatus === "IN_PROGRESS").length;
+    const verified = runs.filter((v) => v.overallStatus === "VERIFIED").length;
+    const failed = runs.filter((v) => v.overallStatus === "FAILED").length;
+    const inProgress = runs.filter((v) => v.overallStatus === "IN_PROGRESS").length;
     return {
-      total: verifications.length,
+      total: runs.length,
       verified,
       failed,
       inProgress,
     };
-  }, [verifications]);
+  }, [runs]);
 
   const filteredVerifications = useMemo(() => {
-    return verifications.filter((v) => {
+    return runs.filter((v) => {
       const matchesSearch =
         v.targetPackage.toLowerCase().includes(search.toLowerCase()) ||
         v.findingId.toLowerCase().includes(search.toLowerCase()) ||
@@ -84,7 +87,7 @@ export function VerificationClient({
 
       return matchesSearch && matchesStatus;
     });
-  }, [verifications, search, statusFilter]);
+  }, [runs, search, statusFilter]);
 
   const selectedTimeline = useMemo(() => {
     if (!selectedVerif) return [];
@@ -111,7 +114,15 @@ export function VerificationClient({
             Member 4 automated sandbox validation, rescan diffs, and cryptographic trust receipts.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <ExportPdfButton projectId="sample-1" projectName="sample-1" />
+          <TriggerVerificationDialog
+            initialFindingId={initialFindingId}
+            onVerificationComplete={(newRes) => {
+              setRuns((prev) => [newRes, ...prev]);
+              setSelectedVerif(newRes);
+            }}
+          />
           <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-xs px-2.5 py-1">
             <ShieldCheck className="h-3.5 w-3.5 mr-1" />
             {stats.verified} Verified

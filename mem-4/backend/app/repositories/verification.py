@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app.schemas.receipt import TrustReceipt
+from app.schemas.scan import ScanResult
 from app.schemas.security_diff import Regression, SecurityStateDiff
 from app.schemas.verification import VerificationResult
 
@@ -32,9 +33,10 @@ class VerificationRepository:
         database_path = self._database_path()
         if database_path != Path(":memory:"):
             database_path.parent.mkdir(parents=True, exist_ok=True)
-        migration = Path(__file__).parents[2] / "migrations" / "001_create_verification_runs.sql"
+        migration_directory = Path(__file__).parents[2] / "migrations"
         with closing(sqlite3.connect(str(database_path))) as connection:
-            connection.executescript(migration.read_text(encoding="utf-8"))
+            for migration in sorted(migration_directory.glob("*.sql")):
+                connection.executescript(migration.read_text(encoding="utf-8"))
             columns = {
                 row[1]
                 for row in connection.execute("PRAGMA table_info(verification_runs)")
@@ -162,6 +164,48 @@ class VerificationRepository:
                 cursor.execute(statement)
                 verification_ids = [row[0] for row in cursor.fetchall()]
         return [self.get_record(verification_id) for verification_id in verification_ids]
+
+    def save_scan(self, scan: ScanResult) -> None:
+        statement = """
+            INSERT INTO project_scans (scan_id, project_id, project_path, timestamp, status, result_json)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (scan_id) DO UPDATE SET
+                project_id = EXCLUDED.project_id,
+                project_path = EXCLUDED.project_path,
+                timestamp = EXCLUDED.timestamp,
+                status = EXCLUDED.status,
+                result_json = EXCLUDED.result_json
+        """
+        with self._connect() as connection:
+            with closing(connection.cursor()) as cursor:
+                cursor.execute(
+                    statement,
+                    (scan.scan_id, scan.project_id, scan.project_path, scan.timestamp.isoformat(), scan.status, _model_json(scan)),
+                )
+
+    def get_scan(self, scan_id: str) -> ScanResult | None:
+        with self._connect() as connection:
+            with closing(connection.cursor()) as cursor:
+                cursor.execute("SELECT result_json FROM project_scans WHERE scan_id = ?", (scan_id,))
+                row = cursor.fetchone()
+        return _model_validate(ScanResult, row[0]) if row else None
+
+    def list_scans(self, project_id: str | None = None) -> list[ScanResult]:
+        statement = "SELECT result_json FROM project_scans"
+        values: tuple = ()
+        if project_id is not None:
+            statement += " WHERE project_id = ?"
+            values = (project_id,)
+        statement += " ORDER BY timestamp DESC, scan_id DESC"
+        with self._connect() as connection:
+            with closing(connection.cursor()) as cursor:
+                cursor.execute(statement, values)
+                rows = cursor.fetchall()
+        return [_model_validate(ScanResult, row[0]) for row in rows]
+
+    def get_latest_scan(self, project_id: str | None = None) -> ScanResult | None:
+        scans = self.list_scans(project_id)
+        return scans[0] if scans else None
 
     def _connect(self):
         if self.connect_factory is not None:

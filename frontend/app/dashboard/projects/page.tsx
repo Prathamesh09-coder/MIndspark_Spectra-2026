@@ -8,6 +8,8 @@ import { Search, FolderGit2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { formatDateTime } from "@/lib/utils";
 
+import { AddProjectDialog } from "@/components/chainguard/add-project-dialog";
+
 export default async function ProjectsPage() {
   const projects = await getProjects();
 
@@ -18,10 +20,7 @@ export default async function ProjectsPage() {
           <h1 className="text-3xl font-display font-bold tracking-tight">Projects</h1>
           <p className="text-muted-foreground mt-2">Manage and monitor your repositories.</p>
         </div>
-        <Button>
-          <FolderGit2 className="mr-2 h-4 w-4" />
-          Add Project
-        </Button>
+        <AddProjectDialog />
       </div>
 
       <Card className="flex-1">

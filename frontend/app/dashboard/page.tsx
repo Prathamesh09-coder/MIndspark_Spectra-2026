@@ -2,7 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { SeverityBadge } from "@/components/ui/severity-badge";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { getDashboardStats, getFindings, getScans, getProject } from "@/lib/services";
+import { getDashboardStats, getFindings, getScans, getProject, getProjects } from "@/lib/services";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, Activity, ShieldAlert, CheckCircle2 } from "lucide-react";
@@ -11,6 +11,8 @@ import { formatDateTime } from "@/lib/utils";
 export default async function DashboardPage() {
   const stats = await getDashboardStats();
   const scans = await getScans();
+  const projects = await getProjects();
+  const cleanProjectsCount = projects.filter((p) => p.findingsCount === 0).length;
   const latestScan = scans[0];
   const projectForScan = latestScan ? await getProject(latestScan.projectId) : null;
   const findings = await getFindings();
@@ -57,7 +59,8 @@ export default async function DashboardPage() {
             <CheckCircle2 className="h-4 w-4 text-green-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">1</div>
+            <div className="text-2xl font-bold">{cleanProjectsCount}</div>
+            <p className="text-xs text-muted-foreground mt-1">{cleanProjectsCount} of {projects.length} clean</p>
           </CardContent>
         </Card>
       </div>

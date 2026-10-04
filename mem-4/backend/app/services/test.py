@@ -15,7 +15,7 @@ from app.services.sandbox import SandboxService
 class TestService:
     """Resolve and execute a Python project's configured test command."""
 
-    def __init__(self, sandbox: SandboxService, timeout_seconds: float = 600):
+    def __init__(self, sandbox: SandboxService, timeout_seconds: float = 120):
         self.sandbox = sandbox
         self.timeout_seconds = timeout_seconds
 

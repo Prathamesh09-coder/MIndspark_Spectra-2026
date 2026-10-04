@@ -15,10 +15,12 @@ logging.basicConfig(level=logging.INFO)
 def get_dir_hash(directory):
     """Calculates a consistent hash of the directory contents for immutability verification."""
     hasher = hashlib.sha256()
-    for root, _, files in os.walk(directory):
+    for root, dirs, files in os.walk(directory):
+        # Exclude virtual environment and cache directories created by python/uv during tool execution
+        dirs[:] = [d for d in dirs if d not in ('.venv', '__pycache__')]
         # Sort files to ensure deterministic hashing
         for file in sorted(files):
-            if file.endswith('.pyc') or '__pycache__' in root or file.endswith('.log'):
+            if file.endswith('.pyc') or file.endswith('.log') or file.endswith('.tmp'):
                 continue
             filepath = os.path.join(root, file)
             # Add file path to hash to detect renames/moves
