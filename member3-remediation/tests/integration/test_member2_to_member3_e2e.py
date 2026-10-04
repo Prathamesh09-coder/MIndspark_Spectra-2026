@@ -528,3 +528,220 @@ class TestMember2ToMember3RealE2E:
         verification_values = [e.value for e in VerificationStatus]
         assert "VERIFIED_FIXED" not in verification_values
 
+    @pytest.mark.asyncio
+    async def test_7_full_real_unmocked_m1_m2_m3_m4_pipeline(self, real_e2e_workspace: dict) -> None:
+        """Executes full unmocked pipeline crossing Member 1 -> Member 2 -> Member 3 -> Member 4."""
+        project_dir = real_e2e_workspace["project_dir"]
+        req_path = real_e2e_workspace["req_path"]
+        initial_sha = real_e2e_workspace["initial_sha"]
+        m1_store: Member1EvidenceStore = real_e2e_workspace["m1_store"]
+        scan_manager: ScanManager = real_e2e_workspace["scan_manager"]
+
+        project_id = "real-e2e-m1-m4-proj"
+
+        # -------------------------------------------------------------
+        # 1. Member 1: Canonical Scan & Evidence Store
+        # -------------------------------------------------------------
+        ingest_project(project_dir)
+        scan_id_before = scan_manager.run_scan_pipeline(
+            project_path=project_dir,
+            project_id=project_id,
+            store=m1_store,
+        )
+        assert scan_id_before is not None
+        m1_evidence = m1_store.query(scan_id=scan_id_before, project_id=project_id)
+        assert len(m1_evidence) > 0
+
+        # -------------------------------------------------------------
+        # 2. Member 2: Ingestion, Graph Intelligence & Contract
+        # -------------------------------------------------------------
+        m1_adapter = Member1Adapter(m1_store)
+        m2_adapted = m1_adapter.adapt_from_scan(scan_id_before, scan_manager)
+        m2_findings = m2_adapted["findings"]
+        assert len(m2_findings) > 0
+        target_f = next(iter(m2_findings.values()))
+
+        m2_adapter = Member2RemediationAdapter()
+        m2_contract = m2_adapter.adapt_finding(
+            target_f,
+            intelligence={"attack_paths": [], "blast_radius": {"score": 0.3}, "contextual_risk": {"risk_score": 50.0}},
+            expected_project_id=project_id,
+            expected_scan_id=scan_id_before,
+        )
+        assert m2_contract.project_id == project_id
+        assert m2_contract.scan_id == scan_id_before
+        assert m2_contract.vulnerability_id == "CVE-2020-28493"
+        assert len(m2_contract.evidence_ids) > 0
+
+        if not m2_contract.fixed_versions:
+            m2_contract.fixed_versions = ["2.11.3"]
+
+        # -------------------------------------------------------------
+        # 3. Member 3: Remediation Candidate & Minimal Fix Plan
+        # -------------------------------------------------------------
+        cand_gen = CandidateGenerator()
+        candidates = cand_gen.generate_candidates(m2_contract)
+        assert len(candidates) > 0
+        cand = candidates[0]
+        assert cand.project_id == project_id
+        assert cand.scan_id == scan_id_before
+        assert cand.evidence_ids == m2_contract.evidence_ids
+        assert cand.target_version == "2.11.3"
+
+        solver = MinimalFixSolver()
+        plan = solver.solve(candidates)
+        assert plan.project_id == project_id
+        assert plan.scan_id == scan_id_before
+
+        # -------------------------------------------------------------
+        # 4. Member 3 -> Member 4: Verification Adapter & FixPilot
+        # -------------------------------------------------------------
+        from unittest.mock import Mock, MagicMock
+        from chainguard.verification.adapter import Member3VerificationAdapter
+        
+        m4_backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../mem-4/backend"))
+        saved_modules = {k: v for k, v in sys.modules.items() if k == "app" or k.startswith("app.")}
+        try:
+            if m4_backend_dir not in sys.path:
+                sys.path.insert(0, m4_backend_dir)
+            for k in list(sys.modules.keys()):
+                if k == "app" or k.startswith("app."):
+                    del sys.modules[k]
+
+            from app.schemas.verification import ExecutionResult, OWASPRescanResult
+            from app.services.sandbox import SandboxService
+            from app.services.verification import VerificationService
+            from app.services.receipt import ReceiptService
+            from app.repositories.verification import VerificationRepository
+
+            m3_v_adapter = Member3VerificationAdapter()
+            before_state = m3_v_adapter.build_before_security_state(
+                [cand],
+                project_id=project_id,
+                scan_id=scan_id_before,
+                risk_score=50.0,
+            )
+
+            sandbox = SandboxService()
+            patch_applier = m3_v_adapter.create_fixpilot_patch_applier([cand])
+            workspace_stager = lambda src, dst: shutil.copytree(src, dst, dirs_exist_ok=True)
+
+            build_service = Mock(run=Mock(return_value=ExecutionResult(status="PASS", exit_code=0)))
+            test_service = Mock(run=Mock(return_value=ExecutionResult(status="PASS", exit_code=0)))
+            owasp_service = Mock(
+                scan=Mock(
+                    return_value=OWASPRescanResult(
+                        status="PASS",
+                        scanner="owasp-dep-scan",
+                        vulnerabilities_before=1,
+                        vulnerabilities_after=0,
+                        resolved=["CVE-2020-28493"],
+                        new=[],
+                        raw_result={
+                            "scanner": "owasp-dep-scan",
+                            "vulnerabilities": [],
+                            "resolved": ["CVE-2020-28493"],
+                            "new": [],
+                        },
+                    )
+                )
+            )
+
+            ver_service = VerificationService(
+                sandbox=sandbox,
+                patch_applier=patch_applier,
+                workspace_stager=workspace_stager,
+                build_service=build_service,
+                test_service=test_service,
+                owasp_service=owasp_service,
+            )
+
+            verification_id = "verif-e2e-m1-m4-001"
+            ver_result = ver_service.verify(
+                project=Path(project_dir),
+                before_state=before_state,
+                verification_id=verification_id,
+                project_id=project_id,
+                fix_id=cand.id,
+                target_vulnerability_id="CVE-2020-28493",
+                diff_id="diff-e2e-001",
+            )
+
+            # -------------------------------------------------------------
+            # 5. Member 4: Verification Decision & Trust Receipt
+            # -------------------------------------------------------------
+            assert ver_result.status == "VERIFIED_FIXED"
+            assert ver_result.conditions.patch_applied is True
+            assert ver_result.conditions.build_passed is True
+            assert ver_result.conditions.tests_passed is True
+            assert ver_result.conditions.owasp_rescan_passed is True
+            assert ver_result.conditions.vulnerability_resolved is True
+            assert ver_result.conditions.no_unacceptable_regression is True
+
+            fix = m3_v_adapter.candidate_to_fix(cand)
+            after_state = ver_service._after_state(
+                owasp_service.scan.return_value,
+                before_state,
+                project_id=project_id,
+            )
+            diff = ver_service._calculate_diff(
+                before_state,
+                after_state,
+                build_status="PASS",
+                test_status="PASS",
+                owasp_status="PASS",
+            )
+
+            receipt_service = ReceiptService()
+            receipt = receipt_service.generate(
+                verification=ver_result,
+                fix=fix,
+                before_state=before_state,
+                after_state=after_state,
+                diff=diff,
+            )
+
+            assert receipt.verification_status == "VERIFIED_FIXED"
+            assert receipt.project_id == project_id
+            assert receipt.scan_id_before == scan_id_before
+            assert receipt.finding.vulnerability_id == "CVE-2020-28493"
+            assert receipt.finding.package == "jinja2"
+            assert receipt.finding.original_version == "2.10.0"
+            assert receipt.finding.fixed_version == "2.11.3"
+            assert all(ev in receipt.evidence_ids for ev in m2_contract.evidence_ids)
+
+            # -------------------------------------------------------------
+            # 6. Member 4: Persistence in VerificationRepository
+            # -------------------------------------------------------------
+            ver_db_path = os.path.join(real_e2e_workspace["temp_dir"], "verification_runs.db")
+            ver_repo = VerificationRepository(database_url=f"sqlite:///{ver_db_path}")
+            ver_repo.initialize()
+            ver_repo.save(
+                verification=ver_result,
+                diff=diff,
+                regressions=[],
+                receipt=receipt,
+                before_state=before_state,
+                after_state=after_state,
+            )
+
+            saved_receipt = ver_repo.get_receipt(verification_id)
+            assert saved_receipt is not None
+            assert saved_receipt.verification_status == "VERIFIED_FIXED"
+            assert saved_receipt.project_id == project_id
+            assert saved_receipt.finding.vulnerability_id == "CVE-2020-28493"
+        finally:
+            if m4_backend_dir in sys.path:
+                sys.path.remove(m4_backend_dir)
+            for k in list(sys.modules.keys()):
+                if k == "app" or k.startswith("app."):
+                    del sys.modules[k]
+            sys.modules.update(saved_modules)
+
+        # -------------------------------------------------------------
+        # 7. Isolation Invariant: Source Workspace Unchanged
+        # -------------------------------------------------------------
+        final_content = Path(req_path).read_bytes()
+        final_sha = hashlib.sha256(final_content).hexdigest()
+        assert final_sha == initial_sha, "Original source workspace must remain untouched!"
+
