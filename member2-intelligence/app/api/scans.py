@@ -13,6 +13,30 @@ from app.api.service import get_platform_state
 router = APIRouter(prefix="/scans", tags=["scans"])
 
 
+@router.post("/trigger")
+async def trigger_scan(
+    payload: dict[str, Any] = Body(..., description="Scan trigger parameters"),
+) -> dict[str, Any]:
+    """Execute authoritative Member 1 scan pipeline and adapt for Member 2."""
+    project_id = payload.get("project_id") or "default"
+    project_path = payload.get("project_path") or payload.get("workspace_path") or "."
+
+    state = get_platform_state()
+    try:
+        scan_id = state.run_scan_pipeline(
+            project_path=project_path,
+            project_id=project_id,
+        )
+        scan = state.get_scan(project_id, scan_id)
+        return {
+            "status": scan.get("status", "COMPLETED") if scan else "COMPLETED",
+            "scan_id": scan_id,
+            "project_id": project_id,
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @router.post("/{scan_id}/ingest")
 async def ingest_scan(
     scan_id: str,

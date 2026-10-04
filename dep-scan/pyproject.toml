@@ -18,7 +18,11 @@ dependencies = [
     "tomli>=2.2.1; python_full_version <= '3.11'",
     "ds-xbom-lib>=6.3.1",
     "ds-analysis-lib>=6.3.1",
-    "ds-reporting-lib>=6.3.1"
+    "ds-reporting-lib>=6.3.1",
+    "uvicorn>=0.54.0",
+    "fastapi>=0.142.2",
+    "networkx>=3.4.2",
+    "pytest-asyncio>=1.4.0",
 ]
 
 requires-python = ">=3.10"
