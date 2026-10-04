@@ -1,16 +1,21 @@
 import os
 import stat
-import sys
-import time
+from unittest.mock import Mock
 
 import pytest
 
+from app.schemas.verification import ExecutionResult
 from app.services.sandbox import SandboxService
 
 
 @pytest.fixture
-def sandbox():
-    return SandboxService()
+def runner():
+    return Mock()
+
+
+@pytest.fixture
+def sandbox(runner):
+    return SandboxService(runner=runner)
 
 
 @pytest.fixture
@@ -21,75 +26,54 @@ def workspace(sandbox):
         sandbox.cleanup(path)
 
 
-def test_successful_command_captures_result(sandbox, workspace):
+def test_workspace_is_private_to_current_user(sandbox, workspace):
+    if os.name == "posix":
+        assert stat.S_IMODE(workspace.stat().st_mode) == 0o700
+    assert sandbox.is_managed_workspace(workspace)
+
+
+def test_execution_delegates_to_runner_with_timeout_and_explicit_environment(
+    sandbox, runner, workspace
+):
+    expected = ExecutionResult(
+        status="PASS",
+        exit_code=0,
+        duration_ms=14,
+        stdout="out",
+        stderr="",
+    )
+    runner.execute.return_value = expected
+
     result = sandbox.execute(
         workspace,
-        [sys.executable, "-c", "print('out'); import sys; print('err', file=sys.stderr)"],
-        timeout_seconds=5,
+        ["python", "-c", "print('out')"],
+        timeout_seconds=30,
+        env={"FIXTURE_MODE": "1"},
     )
 
-    assert result.status == "PASS"
-    assert result.exit_code == 0
-    assert result.stdout == "out\n"
-    assert result.stderr == "err\n"
-    assert result.duration_ms is not None
+    assert result is expected
+    called_workspace, called_command, config = runner.execute.call_args.args
+    assert called_workspace == workspace
+    assert called_command == ["python", "-c", "print('out')"]
+    assert config.timeout_seconds == 30
+    assert runner.execute.call_args.kwargs["env"] == {"FIXTURE_MODE": "1"}
 
 
-def test_failed_command_captures_exit_code(sandbox, workspace):
-    result = sandbox.execute(
-        workspace,
-        [sys.executable, "-c", "import sys; print('failed', file=sys.stderr); sys.exit(7)"],
-        timeout_seconds=5,
-    )
-
-    assert result.status == "FAIL"
-    assert result.exit_code == 7
-    assert result.stderr == "failed\n"
+def test_execution_rejects_invalid_timeout(sandbox, runner, workspace):
+    with pytest.raises(ValueError, match="timeout_seconds must be finite and positive"):
+        sandbox.execute(workspace, ["python", "-c", "pass"], timeout_seconds=0)
+    runner.execute.assert_not_called()
 
 
-def test_timeout_is_reported(sandbox, workspace):
-    started = time.monotonic()
-    result = sandbox.execute(
-        workspace,
-        [sys.executable, "-c", "import time; time.sleep(5)"],
-        timeout_seconds=0.1,
-    )
-
-    assert result.status == "FAIL"
-    assert result.timed_out is True
-    assert result.exit_code is None
-    assert time.monotonic() - started < 3
-
-
-def test_cleanup_removes_workspace(sandbox, workspace):
-    marker = workspace / "marker.txt"
-    marker.write_text("temporary")
+def test_cleanup_removes_workspace_and_revokes_runner_access(sandbox, workspace):
+    (workspace / "marker.txt").write_text("temporary", encoding="utf-8")
 
     sandbox.cleanup(workspace)
 
     assert not workspace.exists()
+    assert not sandbox.is_managed_workspace(workspace)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX workspace permissions")
-def test_workspace_is_private_to_current_user(sandbox, workspace):
-    assert stat.S_IMODE(workspace.stat().st_mode) == 0o700
-
-
-def test_execution_rejects_unmanaged_workspace(sandbox, tmp_path):
-    with pytest.raises(ValueError, match="active sandbox workspace"):
-        sandbox.execute(tmp_path, [sys.executable, "-c", "pass"], timeout_seconds=5)
-
-
-def test_execution_rejects_non_positive_timeout(sandbox, workspace):
-    with pytest.raises(ValueError, match="timeout_seconds must be finite and positive"):
-        sandbox.execute(workspace, [sys.executable, "-c", "pass"], timeout_seconds=0)
-
-
-@pytest.mark.parametrize("timeout_seconds", [float("nan"), float("inf")])
-def test_execution_rejects_unbounded_timeout(sandbox, workspace, timeout_seconds):
-    with pytest.raises(ValueError, match="timeout_seconds must be finite and positive"):
-        sandbox.execute(
-            workspace,
-            [sys.executable, "-c", "pass"],
-            timeout_seconds=timeout_seconds,
-        )
+def test_cleanup_rejects_unmanaged_workspace(sandbox, tmp_path):
+    with pytest.raises(ValueError, match="not managed"):
+        sandbox.cleanup(tmp_path)

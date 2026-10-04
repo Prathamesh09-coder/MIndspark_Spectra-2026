@@ -92,11 +92,13 @@ At the time this document was written, the complete backend suite reported 100 p
 
 - The local fixture adapters simulate patch outcome, security states, build/test results, and OWASP results. They do not provide real FixPilot or security-analyzer integrations, and the fixture patch adapter does not edit the project.
 - The end-to-end installation stage is a deterministic mock that reports success; it does not install packages.
-- There is no configured Docker or other OS isolation backend. `UnavailableIsolatedRunner` reports that isolated execution is unavailable instead of executing build commands through a host fallback. The local `SandboxService` creates private temporary workspaces on POSIX, checks its active workspaces, applies command timeouts, captures output, and cleans up through the verification lifecycle. Its subprocess execution is still a host process, not an OS security boundary.
-- CPU and memory settings, non-privileged execution, capability restrictions, network restrictions, host-secret protection, and filesystem confinement are not enforced by the current runtime. A command run through the local sandbox may still access host resources available to the application user.
+- A Docker-backed `DockerIsolatedRunner` is selected by default for build execution; `SandboxService` delegates test and OWASP commands through it. Networking defaults to `none` and can be set to `bridge` with `CHAINGUARD_SANDBOX_NETWORK=bridge` for dependency installation in a local/SIH prototype. Supported values are `none` and `bridge`; other modes are rejected. The container drops capabilities, enables no-new-privileges, runs as a configurable non-root UID/GID, applies CPU/memory/PID limits, mounts only the active workspace, uses a read-only container root, and enforces command timeouts. There is no host-process fallback. Production deployments should restrict outbound traffic to approved package registries rather than enabling unrestricted bridge access.
+- Docker Engine and the documented local runner image must be installed/configured before commands can run. If either is unavailable, execution returns a structured unavailable/failure result. The Docker runner has only been tested with a mocked Docker SDK in this environment; no live Docker daemon is available here.
+- Host bind-mount ownership is platform-dependent. The implementation reports incompatible workspace ownership instead of widening permissions or running as root. A portable disk quota is not implemented, so writes to the mounted workspace can consume host disk space.
 - The OWASP adapter can run a configured command, but the demo and CI fallback may use fixture reports. Results from a mock report must not be treated as a production scan.
 - There is no web dashboard or VS Code integration. Most CLI analysis commands remain placeholders. The policy workflow is a development/demo integration, not a production security gate.
 - PostgreSQL and external service integrations are not configured in this prototype.
+- See [Docker runner setup and limits](apps/backend/DOCKER_RUNNER.md) for building the trusted runner image and Docker host requirements.
 
 ## Source files
 

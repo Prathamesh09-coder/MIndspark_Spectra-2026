@@ -17,7 +17,7 @@ class OwaspService:
         self,
         sandbox: SandboxService,
         command: str | Sequence[str] | None = None,
-        timeout_seconds: float = 600,
+        timeout_seconds: float = 120,
     ):
         self.sandbox = sandbox
         configured_command = command or os.environ.get("OWASP_DEPSCAN_COMMAND")

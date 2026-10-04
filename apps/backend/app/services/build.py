@@ -9,14 +9,14 @@ from pathlib import Path
 from typing import Sequence
 
 from app.schemas.verification import ExecutionResult
-from app.services.isolated_runner import IsolatedRunner, RunnerConfig
+from app.services.isolated_runner import DockerIsolatedRunner, IsolatedRunner, RunnerConfig
 
 
 class BuildService:
     """Resolve and run a project's configured build command."""
 
-    def __init__(self, runner: IsolatedRunner, timeout_seconds: float = 600):
-        self.runner = runner
+    def __init__(self, runner: IsolatedRunner | None = None, timeout_seconds: float = 120):
+        self.runner = runner or DockerIsolatedRunner()
         self.timeout_seconds = timeout_seconds
 
     def determine_command(self, workspace: Path) -> str | Sequence[str] | None:

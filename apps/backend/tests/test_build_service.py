@@ -4,10 +4,17 @@ from unittest.mock import Mock
 
 from app.schemas.verification import ExecutionResult
 from app.services.build import BuildService
-from app.services.isolated_runner import RunnerConfig
+from app.services.isolated_runner import DockerIsolatedRunner, RunnerConfig
 
 
 FIXTURE_PROJECT = Path(__file__).parent / "fixtures" / "python_build_project"
+
+
+def test_build_service_defaults_to_docker_runner_and_120_second_timeout():
+    service = BuildService()
+
+    assert isinstance(service.runner, DockerIsolatedRunner)
+    assert service.timeout_seconds == 120
 
 
 def test_unavailable_runner_does_not_report_build_success(tmp_path):
