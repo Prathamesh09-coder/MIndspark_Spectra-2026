@@ -210,47 +210,118 @@ export function FindingDetailView({
       </div>
 
       {/* 4. ATTACK PATH */}
-      <Card className="border-border/70">
-        <CardHeader className="pb-2">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
+      <Card className="border-border/70 overflow-hidden shadow-sm">
+        <CardHeader className="pb-3 bg-muted/20 border-b border-border/40">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
               <GitPullRequest className="h-4 w-4 text-primary" />
-              Attack Path Analysis
-            </CardTitle>
-            <span className="text-[11px] text-muted-foreground font-mono">
-              Member 2 Graph Analysis
-            </span>
+              <CardTitle className="text-sm font-semibold">
+                Potential Attack Path & Dependency Chain
+              </CardTitle>
+            </div>
+            <div className="flex items-center gap-2">
+              {finding.attackPath && finding.attackPath.steps && (
+                <Badge variant="outline" className="text-[11px] font-mono border-primary/30 text-primary bg-primary/5">
+                  Tree Depth: {Math.max(1, finding.attackPath.steps.length - 1)} Hops
+                </Badge>
+              )}
+              {finding.attackPath?.confidence !== undefined && (
+                <Badge variant="outline" className="text-[11px] font-mono border-muted-foreground/30 text-muted-foreground">
+                  {(finding.attackPath.confidence * 100).toFixed(0)}% Graph Confidence
+                </Badge>
+              )}
+              <span className="text-[11px] text-muted-foreground font-mono hidden sm:inline">
+                Member 2 Graph Analysis
+              </span>
+            </div>
           </div>
+          <CardDescription className="text-xs text-muted-foreground mt-1">
+            Structural call-graph exposure showing how a weakness deep in the dependency tree reaches the application entry point.
+          </CardDescription>
         </CardHeader>
-        <CardContent>
+
+        <CardContent className="pt-4 space-y-4">
           {finding.attackPath && finding.attackPath.steps.length > 0 ? (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2">
-                {finding.attackPath.steps.map((step, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
-                    <span className="bg-muted px-2.5 py-1.5 rounded text-xs font-mono border border-border/60">
-                      {step}
-                    </span>
-                    {idx < finding.attackPath!.steps.length - 1 && (
-                      <ArrowRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                    )}
-                  </div>
-                ))}
+            <div className="space-y-4">
+              {/* Visual Multi-Hop Dependency Flow */}
+              <div className="p-3.5 bg-muted/30 rounded-lg border border-border/50">
+                <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+                  <Network className="h-3.5 w-3.5 text-primary" />
+                  Exposure Chain (Entry Point → Dependency Hops → Target Weakness):
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {finding.attackPath.steps.map((step, idx) => {
+                    const isFirst = idx === 0;
+                    const isLast = idx === finding.attackPath!.steps.length - 1;
+                    const isMiddle = !isFirst && !isLast;
+
+                    return (
+                      <div key={idx} className="flex items-center gap-2.5">
+                        <div
+                          className={`flex flex-col px-3 py-2 rounded-md border text-xs font-mono transition-all ${
+                            isFirst
+                              ? "bg-primary/10 border-primary/30 text-primary font-semibold shadow-xs"
+                              : isLast
+                              ? "bg-red-500/10 border-red-500/40 text-red-500 font-bold shadow-xs"
+                              : "bg-background border-border/70 text-foreground"
+                          }`}
+                        >
+                          <span className="text-[10px] text-muted-foreground uppercase tracking-tight mb-0.5">
+                            {isFirst
+                              ? "1. Application Entry"
+                              : isLast
+                              ? `Target Weakness`
+                              : `${idx + 1}. Transitive Level ${idx}`}
+                          </span>
+                          <span className="truncate max-w-[240px]" title={step}>
+                            {step}
+                          </span>
+                        </div>
+
+                        {!isLast && (
+                          <div className="flex flex-col items-center justify-center text-muted-foreground px-0.5">
+                            <span className="text-[9px] font-mono text-muted-foreground/75 uppercase">
+                              {isFirst ? "imports" : "depends"}
+                            </span>
+                            <ArrowRight className="h-4 w-4 text-primary shrink-0" />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
-                <span>
-                  Entry Point: <span className="font-mono text-foreground">{finding.attackPath.entryPoint}</span> → Vulnerable Package: <span className="font-mono text-foreground">{finding.attackPath.vulnerablePackage}</span>
-                </span>
+
+              {/* Contextual Narrative Explanation */}
+              {finding.attackPath.explanation && (
+                <div className="text-xs bg-muted/20 p-3 rounded-md border border-border/40 text-muted-foreground leading-relaxed space-y-1">
+                  <div className="font-semibold text-foreground text-[11px] uppercase tracking-wider flex items-center gap-1">
+                    <ShieldAlert className="h-3.5 w-3.5 text-amber-500" />
+                    Path Reachability & Exposure Context:
+                  </div>
+                  <p>{finding.attackPath.explanation}</p>
+                </div>
+              )}
+
+              {/* Metadata Footer */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between text-xs text-muted-foreground gap-2 pt-1 border-t border-border/40">
+                <div className="space-x-1">
+                  <span>Entry Point:</span>
+                  <span className="font-mono text-foreground font-medium">{finding.attackPath.entryPoint}</span>
+                  <span>→ Vulnerable Package:</span>
+                  <span className="font-mono text-foreground font-medium">{finding.attackPath.vulnerablePackage}</span>
+                </div>
                 {finding.evidenceId && (
                   <span className="text-[11px] text-primary flex items-center gap-1 font-mono">
-                    <FileCheck className="h-3 w-3" />
-                    Backed by {finding.evidenceId}
+                    <FileCheck className="h-3.5 w-3.5" />
+                    Backed by Canonical Evidence: {finding.evidenceId.split(":").slice(0, 2).join(":")}
                   </span>
                 )}
               </div>
             </div>
           ) : (
-            <div className="text-xs text-muted-foreground py-2 flex items-center gap-2">
+            <div className="text-xs text-muted-foreground py-3 flex items-center gap-2">
               <span className="italic">Attack path could not be determined.</span>
               <span className="text-[11px] text-muted-foreground/75">
                 (Absence of an identified attack path does not constitute proof of safety.)

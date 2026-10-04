@@ -39,6 +39,9 @@ export type AttackPathSummary = {
   dependency: string;
   vulnerablePackage: string;
   steps: string[];
+  explanation?: string;
+  confidence?: number;
+  hopCount?: number;
 };
 
 export type BlastRadiusSummary = {

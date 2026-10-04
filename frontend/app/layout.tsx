@@ -21,9 +21,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Optimus - Platform to Create',
-  description: 'The creative platform for teams who ship. Build, deploy, and scale with unprecedented velocity.',
-  generator: 'v0.app',
+  title: 'ChainGuard — End-to-End Supply Chain Security Platform',
+  description: 'Automated supply chain security, CycloneDX SBOM analysis, graph reachability, constraint-aware remediation, and hermetic Docker sandbox verification.',
+  generator: 'ChainGuard Platform v2.4',
 }
 
 export default function RootLayout({

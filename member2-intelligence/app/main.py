@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from collections.abc import AsyncGenerator
 
 from fastapi import FastAPI
-
+from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.core.logging import get_logger, setup_logging
 from app.core.security import RequestIDMiddleware
@@ -77,10 +77,18 @@ def create_app() -> FastAPI:
 
     # ── Middleware ────────────────────────────────────────────────────
     app.add_middleware(RequestIDMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     # ── Routes ───────────────────────────────────────────────────────
     app.include_router(health_router, prefix="/api/v1")
     app.include_router(scans_router, prefix="/api/v1")
+
     app.include_router(findings_router, prefix="/api/v1")
     app.include_router(rag_router, prefix="/api/v1")
     app.include_router(jev_router, prefix="/api/v1")

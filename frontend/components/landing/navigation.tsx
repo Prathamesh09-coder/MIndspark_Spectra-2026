@@ -2,13 +2,14 @@
 
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { Menu, X } from "lucide-react";
+import { Shield, Menu, X, ArrowRight, GitBranch, Terminal } from "lucide-react";
+import Link from "next/link";
 
 const navLinks = [
-  { name: "Features", href: "#features" },
-  { name: "How it works", href: "#how-it-works" },
-  { name: "Developers", href: "#developers" },
-  { name: "Pricing", href: "#pricing" },
+  { name: "Architecture", href: "#features" },
+  { name: "4-Layer Pipeline", href: "#how-it-works" },
+  { name: "Remediation Engine", href: "#remediation" },
+  { name: "Docker Verification", href: "#verification" },
 ];
 
 export function Navigation() {
@@ -26,61 +27,74 @@ export function Navigation() {
   return (
     <header
       className={`fixed z-50 transition-all duration-500 ${
-        isScrolled 
-          ? "top-4 left-4 right-4" 
-          : "top-0 left-0 right-0"
+        isScrolled ? "top-4 left-4 right-4" : "top-0 left-0 right-0"
       }`}
     >
-      <nav 
+      <nav
         className={`mx-auto transition-all duration-500 ${
           isScrolled || isMobileMenuOpen
-            ? "bg-background/80 backdrop-blur-xl border border-foreground/10 rounded-2xl shadow-lg max-w-[1200px]"
+            ? "bg-background/85 backdrop-blur-xl border border-foreground/10 rounded-2xl shadow-lg max-w-[1250px]"
             : "bg-transparent max-w-[1400px]"
         }`}
       >
-        <div 
+        <div
           className={`flex items-center justify-between transition-all duration-500 px-6 lg:px-8 ${
             isScrolled ? "h-14" : "h-20"
           }`}
         >
           {/* Logo */}
-          <a href="#" className="flex items-center gap-2 group">
-            <span className={`font-display tracking-tight transition-all duration-500 ${isScrolled ? "text-xl" : "text-2xl"}`}>Optimus</span>
-            <span className={`text-muted-foreground font-mono transition-all duration-500 ${isScrolled ? "text-[10px] mt-0.5" : "text-xs mt-1"}`}>TM</span>
-          </a>
+          <Link href="/" className="flex items-center gap-2.5 group">
+            <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/30 flex items-center justify-center text-primary group-hover:scale-105 transition-transform">
+              <Shield className="w-4 h-4" />
+            </div>
+            <div className="flex items-baseline gap-1.5">
+              <span className={`font-display font-bold tracking-tight transition-all duration-500 ${isScrolled ? "text-xl" : "text-2xl"}`}>
+                ChainGuard
+              </span>
+              <span className="text-[10px] font-mono text-primary font-semibold tracking-wider uppercase bg-primary/10 px-1.5 py-0.5 rounded border border-primary/20">
+                v2.4
+              </span>
+            </div>
+          </Link>
 
           {/* Desktop Navigation */}
-          <div className="hidden md:flex items-center gap-12">
+          <div className="hidden md:flex items-center gap-10">
             {navLinks.map((link) => (
               <a
                 key={link.name}
                 href={link.href}
-                className="text-sm text-foreground/70 hover:text-foreground transition-colors duration-300 relative group"
+                className="text-sm font-medium text-foreground/75 hover:text-foreground transition-colors duration-300 relative group"
               >
                 {link.name}
-                <span className="absolute -bottom-1 left-0 w-0 h-px bg-foreground transition-all duration-300 group-hover:w-full" />
+                <span className="absolute -bottom-1 left-0 w-0 h-px bg-primary transition-all duration-300 group-hover:w-full" />
               </a>
             ))}
           </div>
 
           {/* Desktop CTA */}
-          <div className="hidden md:flex items-center gap-4">
-            <a href="#" className={`text-foreground/70 hover:text-foreground transition-all duration-500 ${isScrolled ? "text-xs" : "text-sm"}`}>
-              Sign in
-            </a>
+          <div className="hidden md:flex items-center gap-3">
+            <Link
+              href="/scans"
+              className={`text-foreground/70 hover:text-foreground font-mono transition-all duration-500 ${isScrolled ? "text-xs" : "text-sm"}`}
+            >
+              Scans Ledger
+            </Link>
             <Button
               size="sm"
               asChild
-              className={`bg-foreground hover:bg-foreground/90 text-background rounded-full transition-all duration-500 ${isScrolled ? "px-4 h-8 text-xs" : "px-6"}`}
+              className={`bg-primary hover:bg-primary/90 text-primary-foreground font-medium rounded-full shadow-sm transition-all duration-500 ${isScrolled ? "px-4 h-8 text-xs" : "px-6"}`}
             >
-              <a href="/dashboard">Open ChainGuard</a>
+              <Link href="/dashboard" className="flex items-center gap-1.5">
+                <span>Launch Console</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
             </Button>
           </div>
 
           {/* Mobile Menu Button */}
           <button
             onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-            className="md:hidden p-2"
+            className="md:hidden p-2 rounded-lg hover:bg-muted"
             aria-label="Toggle menu"
           >
             {isMobileMenuOpen ? (
@@ -90,63 +104,38 @@ export function Navigation() {
             )}
           </button>
         </div>
-
       </nav>
-      
+
       {/* Mobile Menu - Full Screen Overlay */}
-      <div
-        className={`md:hidden fixed inset-0 bg-background z-40 transition-all duration-500 ${
-          isMobileMenuOpen 
-            ? "opacity-100 pointer-events-auto" 
-            : "opacity-0 pointer-events-none"
-        }`}
-        style={{ top: 0 }}
-      >
-        <div className="flex flex-col h-full px-8 pt-28 pb-8">
-          {/* Navigation Links */}
-          <div className="flex-1 flex flex-col justify-center gap-8">
-            {navLinks.map((link, i) => (
+      {isMobileMenuOpen && (
+        <div className="md:hidden fixed inset-0 top-20 bg-background/95 backdrop-blur-2xl z-40 p-6 flex flex-col justify-between border-b border-border/60">
+          <div className="space-y-4 pt-4">
+            {navLinks.map((link) => (
               <a
                 key={link.name}
                 href={link.href}
                 onClick={() => setIsMobileMenuOpen(false)}
-                className={`text-5xl font-display text-foreground hover:text-muted-foreground transition-all duration-500 ${
-                  isMobileMenuOpen 
-                    ? "opacity-100 translate-y-0" 
-                    : "opacity-0 translate-y-4"
-                }`}
-                style={{ transitionDelay: isMobileMenuOpen ? `${i * 75}ms` : "0ms" }}
+                className="block text-xl font-display text-foreground hover:text-primary transition-colors py-2"
               >
                 {link.name}
               </a>
             ))}
+            <Link
+              href="/scans"
+              onClick={() => setIsMobileMenuOpen(false)}
+              className="block text-xl font-display text-foreground hover:text-primary transition-colors py-2"
+            >
+              Scans Ledger
+            </Link>
           </div>
-          
-          {/* Bottom CTAs */}
-          <div className={`flex gap-4 pt-8 border-t border-foreground/10 transition-all duration-500 ${
-            isMobileMenuOpen 
-              ? "opacity-100 translate-y-0" 
-              : "opacity-0 translate-y-4"
-          }`}
-          style={{ transitionDelay: isMobileMenuOpen ? "300ms" : "0ms" }}
-          >
-            <Button 
-              variant="outline" 
-              className="flex-1 rounded-full h-14 text-base"
-              onClick={() => setIsMobileMenuOpen(false)}
-            >
-              Sign in
-            </Button>
-            <Button 
-              asChild
-              className="flex-1 bg-foreground text-background rounded-full h-14 text-base"
-              onClick={() => setIsMobileMenuOpen(false)}
-            >
-              <a href="/dashboard">Open ChainGuard</a>
+
+          <div className="pt-6 border-t border-border/50">
+            <Button asChild size="lg" className="w-full bg-primary text-primary-foreground rounded-xl">
+              <Link href="/dashboard">Launch Security Console</Link>
             </Button>
           </div>
         </div>
-      </div>
+      )}
     </header>
   );
 }

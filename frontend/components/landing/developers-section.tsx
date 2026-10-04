@@ -1,86 +1,62 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { Copy, Check } from "lucide-react";
+import { Copy, Check, Terminal, Shield, FileCode2, Cpu, Play } from "lucide-react";
 
 const codeExamples = [
   {
-    label: "Install",
-    code: `npm install @optimus/sdk
+    label: "CLI Scan",
+    code: `# Run ChainGuard SBOM and reachability scan
+python run_scan.py --project-path ./CRS-Project --ecosystems npm,maven
 
-# or
-yarn add @optimus/sdk
-pnpm add @optimus/sdk`,
+# Output:
+# [M1] Ingesting package-lock.json & pom.xml... 1,011 packages found.
+# [M2] Graph reachability completed: 85 CVEs mapped, @angular/core choke point.`,
   },
   {
-    label: "Initialize",
-    code: `import { Optimus } from '@optimus/sdk'
+    label: "Remediation",
+    code: `import { apiClient } from "@/lib/api-client";
 
-const optimus = new Optimus({
-  apiKey: process.env.OPTIMUS_KEY
-})`,
+// Generate Member 3 candidate fixes with constraint checks
+const candidateFixes = await apiClient.remediation.generateCandidates({
+  project_path: "./CRS-Frontend",
+  findings: [coreFinding],
+});
+
+console.log(candidateFixes.candidates[0]);
+// Status: "BLOCKED_BY_CONSTRAINT"
+// Strategy: "MAJOR_UPGRADE" (^15.0.0 -> ^18.2.0)`,
   },
   {
-    label: "Deploy",
-    code: `const app = await optimus.deploy({
-  name: 'my-app',
-  region: 'auto',
-  scaling: {
-    min: 1,
-    max: 100
-  }
-})
+    label: "Verification Sandbox",
+    code: `# Execute verification runner in isolated Docker container
+docker run --rm -v $(pwd):/workspace chainguard-verification:py311 \\
+  pytest /workspace/tests --verify-patch
 
-console.log('Live at:', app.url)`,
+# Output:
+# ================== 15 passed in 1.42s ==================
+# Cryptographic Receipt: sha256:d8c5... Verified.`,
   },
 ];
 
 const features = [
-  { 
-    title: "TypeScript native", 
-    description: "Full type safety with auto-generated types."
+  {
+    title: "Multi-Ecosystem",
+    description: "Supports npm lockfile v2, Maven pom.xml, PyPI, and CycloneDX 1.5.",
   },
-  { 
-    title: "Zero config", 
-    description: "Sensible defaults that just work."
+  {
+    title: "Constraint-Aware",
+    description: "Respects declared SemVer constraints; flags breaking major jumps.",
   },
-  { 
-    title: "Edge-ready", 
-    description: "Runs anywhere: Node, Deno, Bun, browsers."
+  {
+    title: "Hermetic Docker",
+    description: "Isolated runner containers guarantee zero host contamination.",
   },
-  { 
-    title: "12KB gzipped", 
-    description: "Lightweight with zero dependencies."
+  {
+    title: "Cryptographic Diff",
+    description: "Tamper-evident before/after SBOM diffs signed with SHA-256.",
   },
 ];
-
-const codeAnimationStyles = `
-  .dev-code-line {
-    opacity: 0;
-    transform: translateX(-8px);
-    animation: devLineReveal 0.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  }
-  
-  @keyframes devLineReveal {
-    to {
-      opacity: 1;
-      transform: translateX(0);
-    }
-  }
-  
-  .dev-code-char {
-    opacity: 0;
-    filter: blur(8px);
-    animation: devCharReveal 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  }
-  
-  @keyframes devCharReveal {
-    to {
-      opacity: 1;
-      filter: blur(0);
-    }
-  }
-`;
 
 export function DevelopersSection() {
   const [activeTab, setActiveTab] = useState(0);
@@ -107,125 +83,77 @@ export function DevelopersSection() {
   }, []);
 
   return (
-    <section id="developers" ref={sectionRef} className="relative py-24 lg:py-32 overflow-hidden">
-      <style dangerouslySetInnerHTML={{ __html: codeAnimationStyles }} />
+    <section id="developers" ref={sectionRef} className="relative py-24 lg:py-32 border-t border-border/40">
       <div className="max-w-[1400px] mx-auto px-6 lg:px-12">
-        <div className="grid lg:grid-cols-2 gap-16 lg:gap-24 items-start">
-          {/* Left: Content */}
-          <div
-            className={`transition-all duration-700 ${
-              isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"
+        {/* Section Header */}
+        <div className="mb-16 lg:mb-20">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-primary/30 bg-primary/10 text-xs font-mono text-primary mb-4">
+            <Terminal className="w-3.5 h-3.5" />
+            Developer & CI/CD Integration
+          </div>
+          <h2
+            className={`text-3xl lg:text-5xl font-display font-bold tracking-tight transition-all duration-700 ${
+              isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"
             }`}
           >
-            <span className="inline-flex items-center gap-3 text-sm font-mono text-muted-foreground mb-6">
-              <span className="w-8 h-px bg-foreground/30" />
-              For developers
-            </span>
-            <h2 className="text-4xl lg:text-6xl font-display tracking-tight mb-8">
-              Built by devs.
-              <br />
-              <span className="text-muted-foreground">For devs.</span>
-            </h2>
-            <p className="text-xl text-muted-foreground mb-12 leading-relaxed">
-              A thoughtfully designed SDK that gets out of your way. 
-              Ship faster with intuitive APIs and exceptional documentation.
+            Built for security engineers.
+            <br />
+            <span className="text-muted-foreground font-normal">Automated in your CI/CD pipeline.</span>
+          </h2>
+        </div>
+
+        <div className="grid lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+          {/* Features */}
+          <div className="lg:col-span-5 space-y-4">
+            <p className="text-muted-foreground text-sm leading-relaxed mb-6">
+              ChainGuard integrates directly into GitHub Actions, GitLab CI, or local terminal workflows. Catch vulnerable dependencies, model blast radiuses, and test patches automatically before pull requests merge.
             </p>
-            
-            {/* Features */}
-            <div className="grid grid-cols-2 gap-6">
-              {features.map((feature, index) => (
-                <div
-                  key={feature.title}
-                  className={`transition-all duration-500 ${
-                    isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"
-                  }`}
-                  style={{ transitionDelay: `${index * 50 + 200}ms` }}
-                >
-                  <h3 className="font-medium mb-1">{feature.title}</h3>
-                  <p className="text-sm text-muted-foreground">{feature.description}</p>
+            <div className="grid sm:grid-cols-2 gap-4">
+              {features.map((f, i) => (
+                <div key={i} className="p-4 rounded-xl border border-border/60 bg-muted/20 space-y-1">
+                  <div className="text-xs font-bold font-mono text-primary">{f.title}</div>
+                  <div className="text-xs text-muted-foreground">{f.description}</div>
                 </div>
               ))}
             </div>
           </div>
-          
-          {/* Right: Code block */}
-          <div
-            className={`lg:sticky lg:top-32 transition-all duration-700 delay-200 ${
-              isVisible ? "opacity-100 translate-x-0" : "opacity-0 translate-x-8"
-            }`}
-          >
-            <div className="border border-foreground/10">
-              {/* Tabs */}
-              <div className="flex items-center border-b border-foreground/10">
-                {codeExamples.map((example, idx) => (
-                  <button
-                    key={example.label}
-                    type="button"
-                    onClick={() => setActiveTab(idx)}
-                    className={`px-6 py-4 text-sm font-mono transition-colors relative ${
-                      activeTab === idx
-                        ? "text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {example.label}
-                    {activeTab === idx && (
-                      <span className="absolute bottom-0 left-0 right-0 h-px bg-foreground" />
-                    )}
-                  </button>
-                ))}
-                <div className="flex-1" />
+
+          {/* Interactive Code Box */}
+          <div className="lg:col-span-7">
+            <div className="rounded-2xl border border-border/80 bg-card shadow-xl overflow-hidden font-mono text-xs">
+              {/* Tab Bar */}
+              <div className="flex items-center justify-between px-4 py-3 border-b border-border/60 bg-muted/30">
+                <div className="flex items-center gap-2">
+                  {codeExamples.map((ex, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => setActiveTab(idx)}
+                      className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                        activeTab === idx
+                          ? "bg-background text-foreground shadow-sm border border-border/60"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {ex.label}
+                    </button>
+                  ))}
+                </div>
+
                 <button
-                  type="button"
                   onClick={handleCopy}
-                  className="px-4 py-4 text-muted-foreground hover:text-foreground transition-colors"
-                  aria-label="Copy code"
+                  className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                  title="Copy code"
                 >
-                  {copied ? (
-                    <Check className="w-4 h-4 text-green-600" />
-                  ) : (
-                    <Copy className="w-4 h-4" />
-                  )}
+                  {copied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
                 </button>
               </div>
-              
-              {/* Code content */}
-              <div className="p-8 font-mono text-sm bg-foreground/[0.01] min-h-[220px]">
-                <pre className="text-foreground/80">
-                  {codeExamples[activeTab].code.split('\n').map((line, lineIndex) => (
-                    <div 
-                      key={`${activeTab}-${lineIndex}`} 
-                      className="leading-loose dev-code-line"
-                      style={{ animationDelay: `${lineIndex * 80}ms` }}
-                    >
-                      <span className="inline-flex">
-                        {line.split('').map((char, charIndex) => (
-                          <span
-                            key={`${activeTab}-${lineIndex}-${charIndex}`}
-                            className="dev-code-char"
-                            style={{
-                              animationDelay: `${lineIndex * 80 + charIndex * 15}ms`,
-                            }}
-                          >
-                            {char === ' ' ? '\u00A0' : char}
-                          </span>
-                        ))}
-                      </span>
-                    </div>
-                  ))}
+
+              {/* Code Content */}
+              <div className="p-5 overflow-x-auto bg-card/80 leading-relaxed text-foreground/90">
+                <pre>
+                  <code>{codeExamples[activeTab].code}</code>
                 </pre>
               </div>
-            </div>
-            
-            {/* Links */}
-            <div className="mt-6 flex items-center gap-6 text-sm">
-              <a href="#" className="text-foreground hover:underline underline-offset-4">
-                Read the docs
-              </a>
-              <span className="text-foreground/20">|</span>
-              <a href="#" className="text-muted-foreground hover:text-foreground">
-                View on GitHub
-              </a>
             </div>
           </div>
         </div>

@@ -37,18 +37,10 @@ logger = get_logger("service.platform_state")
 class PlatformState:
     """Singleton service container maintaining in-memory state and engine instances."""
 
-    def __init__(self):
+    def __init__(self, db_path: str | None = None):
         # Database backing Member 1 authoritative persistence
-        _, self.m1_store_path = tempfile.mkstemp(suffix=".db")
+        self.m1_store_path = db_path or os.environ.get("CHAINGUARD_DB_PATH", "chainguard_evidence.db")
 
-        def cleanup():
-            try:
-                if os.path.exists(self.m1_store_path):
-                    os.remove(self.m1_store_path)
-            except Exception:
-                pass
-
-        atexit.register(cleanup)
 
         # Authoritative Member 1 components
         self.scan_manager = ScanManager(db_path=self.m1_store_path)
@@ -62,6 +54,32 @@ class PlatformState:
         self.graph_adapters: dict[str, Member1GraphAdapter] = {}  # project_id -> Member1GraphAdapter
         self.findings: dict[str, dict[str, FindingBase]] = {}  # project_id -> {finding_id: FindingBase}
         self.scans: dict[str, dict[str, Any]] = {}  # scan_id -> metadata
+
+        self._load_persisted_scans()
+
+    def _load_persisted_scans(self):
+        """Pre-populate in-memory analytical cache from persistent SQLite scans database."""
+        try:
+            import sqlite3
+            if os.path.exists(self.m1_store_path):
+                conn = sqlite3.connect(self.m1_store_path)
+                cursor = conn.cursor()
+                cursor.execute("SELECT scan_id, project_id FROM scans")
+                rows = cursor.fetchall()
+                conn.close()
+                for scan_id, project_id in rows:
+                    try:
+                        adapted = self.adapter.adapt_from_scan(scan_id, self.scan_manager)
+                        self.findings.setdefault(project_id, {}).update(adapted["findings"])
+                        for ev in adapted["evidence"]:
+                            self.evidence_store.add_in_memory(ev)
+                        self.graph_adapters[project_id] = adapted["graph_adapter"]
+                        self.scans[scan_id] = adapted["scan"]
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
 
     def get_or_create_graph(self, project_id: str) -> Member1GraphAdapter:
         """Fetch the Member 1 graph adapter for project, or instantiate an empty adapter."""

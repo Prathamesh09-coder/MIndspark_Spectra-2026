@@ -128,19 +128,19 @@ export function RemediationPanel({ remediation, findingId }: RemediationPanelPro
             <div>
               <div className="text-muted-foreground mb-0.5">Current Version</div>
               <div className="font-mono font-medium text-foreground bg-background/80 px-2 py-1 rounded border">
-                {remediation.currentVersion}
+                {remediation.currentVersion || (remediation.minimalFix?.fromVersion ?? "Installed")}
               </div>
             </div>
             <div>
               <div className="text-muted-foreground mb-0.5">Suggested Version</div>
               <div className="font-mono font-medium text-primary bg-background/80 px-2 py-1 rounded border border-primary/40">
-                {remediation.suggestedVersion}
+                {remediation.suggestedVersion || (remediation.minimalFix?.toVersion ?? "Latest Safe")}
               </div>
             </div>
             <div>
               <div className="text-muted-foreground mb-0.5">Fix Type</div>
               <div className="font-medium text-foreground py-1">
-                {remediation.fixType}
+                {remediation.fixType || (remediation.status === "BLOCKED" ? "Major Version Bump (Constraint Blocked)" : "In-Range Safe Bump")}
               </div>
             </div>
             <div>
@@ -152,12 +152,12 @@ export function RemediationPanel({ remediation, findingId }: RemediationPanelPro
           </div>
           <div className="mt-2.5 pt-2 border-t border-border/40 text-xs text-muted-foreground">
             <span className="font-medium text-foreground">Expected Impact: </span>
-            {remediation.expectedImpact}
+            {remediation.expectedImpact || (remediation.minimalFix?.expectedImprovement ?? "Resolves dependency advisory without regressions.")}
           </div>
         </div>
 
         {/* 2. CANDIDATE FIXES */}
-        {remediation.candidates.length > 0 && (
+        {Array.isArray(remediation.candidates) && remediation.candidates.length > 0 && (
           <div className="space-y-2">
             <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
               <GitBranch className="h-3.5 w-3.5 text-primary" />

@@ -23,15 +23,50 @@ from app.intelligence.contextual_risk import ContextualRiskEngine
 router = APIRouter(prefix="/findings", tags=["findings"])
 
 
-def _find_finding(state: Any, project_id: str, finding_id: str):
-    """Strictly query finding within project scope. NEVER search across other projects."""
-    finding = state.find_finding(project_id, finding_id)
-    if not finding:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Finding '{finding_id}' not found in project '{project_id}'."
-        )
-    return finding, project_id
+@router.get("")
+async def list_findings(
+    project_id: str | None = Query(None, description="Tenant / Project identifier"),
+) -> list[dict[str, Any]]:
+    """List all findings, optionally filtered by project_id."""
+    state = get_platform_state()
+    results = []
+    if project_id and project_id != "default":
+        proj_findings = state.findings.get(project_id, {})
+        for finding in proj_findings.values():
+            results.append(finding.model_dump() if hasattr(finding, "model_dump") else finding.__dict__)
+    else:
+        # Return findings across all projects
+        for pid, pfindings in state.findings.items():
+            for finding in pfindings.values():
+                results.append(finding.model_dump() if hasattr(finding, "model_dump") else finding.__dict__)
+    return results
+
+
+def _find_finding(state: Any, project_id: str | None, finding_id: str):
+    """Query finding by finding_id, dynamically resolving owning project if needed."""
+    finding = None
+    actual_project_id = project_id or "default"
+
+    if project_id and project_id != "default":
+        finding = state.find_finding(project_id, finding_id)
+        if finding:
+            return finding, project_id
+
+    # Check default project
+    finding = state.find_finding("default", finding_id)
+    if finding:
+        return finding, "default"
+
+    # Search across all project finding dictionaries
+    for pid, pfindings in state.findings.items():
+        if finding_id in pfindings:
+            return pfindings[finding_id], pid
+
+    raise HTTPException(
+        status_code=404,
+        detail=f"Finding '{finding_id}' not found."
+    )
+
 
 
 @router.post("/{finding_id}/analyze")
